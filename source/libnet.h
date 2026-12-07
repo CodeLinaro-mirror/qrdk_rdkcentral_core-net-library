@@ -290,9 +290,16 @@ libnet_status interface_set_netmask(const char* if_name, const char *netmask);
  * interface_get_ip
  * @if_name: interface name
  *
- * Get the ip address of an interface
+ * Get the ip address of an interface. The returned storage is thread-local and
+ * remains valid only until the next interface_get_ip() call in that thread.
+ * Use interface_get_ip_r() when the caller must retain the value.
  */
 char* interface_get_ip(const char* if_name);
+
+/**
+ * Get an interface IPv4 address into caller-owned storage.
+ */
+libnet_status interface_get_ip_r(const char *if_name, char *buf, size_t size);
 
 /**
  * interface_rename

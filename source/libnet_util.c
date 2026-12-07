@@ -19,9 +19,10 @@
 #include <errno.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdarg.h>
 #include <limits.h>
 #include <stdint.h>
-#include <stdarg.h>
+#include <pthread.h>
 #include <arpa/inet.h>
 
 #include <netlink/errno.h>
@@ -38,6 +39,42 @@
 
 /************** Common helpers ******************/
 
+static pthread_once_t table_names_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t table_names_lock = PTHREAD_MUTEX_INITIALIZER;
+static int table_names_status;
+
+static void load_table_names(void)
+{
+        table_names_status =
+                rtnl_route_read_table_names("/etc/iproute2/rt_tables");
+        if (table_names_status < 0)
+                CNL_LOG_ERROR("Failed to read /etc/iproute2/rt_tables\n");
+}
+
+int libnet_route_table_id(const char *name)
+{
+        int table_id = -1;
+        int ret = pthread_mutex_lock(&table_names_lock);
+
+        if (ret != 0) {
+                CNL_LOG_ERROR("Failed to lock route table names: %s\n",
+                              strerror(ret));
+                return -1;
+        }
+        ret = pthread_once(&table_names_once, load_table_names);
+        if (ret != 0) {
+                CNL_LOG_ERROR("Failed to initialize route table names: %s\n",
+                              strerror(ret));
+        } else if (table_names_status >= 0) {
+                table_id = rtnl_route_str2table(name);
+        }
+        ret = pthread_mutex_unlock(&table_names_lock);
+        if (ret != 0)
+                CNL_LOG_ERROR("Failed to unlock route table names: %s\n",
+                              strerror(ret));
+        return table_id;
+}
+
 static int parse_unsigned_field(const char *input, unsigned long maximum,
                                 unsigned long *value)
 {
@@ -52,6 +89,41 @@ static int parse_unsigned_field(const char *input, unsigned long maximum,
                 return -1;
         *value = parsed;
         return 0;
+}
+
+int cnl_ifname_valid(const char *name)
+{
+        size_t i;
+        size_t length;
+
+        if (name == NULL)
+                return 0;
+        length = strlen(name);
+        if (length == 0 || length >= IFNAMSIZ ||
+            strstr(name, "..") != NULL ||
+            !isalnum((unsigned char)name[0]))
+                return 0;
+        for (i = 1; i < length; i++) {
+                unsigned char c = (unsigned char)name[i];
+                if (!isalnum(c) && c != '_' && c != '-' && c != '.' &&
+                    c != ':')
+                        return 0;
+        }
+        return 1;
+}
+
+int cnl_config_token_valid(const char *token)
+{
+        size_t i;
+
+        if (token == NULL || token[0] == '\0' || strlen(token) >= IP_ARG_SIZE)
+                return 0;
+        for (i = 0; token[i] != '\0'; i++) {
+                unsigned char c = (unsigned char)token[i];
+                if (!isalnum(c) && strchr("_.:/%+-", c) == NULL)
+                        return 0;
+        }
+        return 1;
 }
 
 static int config_fields_valid(const char *format, va_list args)
@@ -100,41 +172,6 @@ int cnl_config_format(char *output, size_t output_size, const char *format, ...)
                 return -1;
         }
         return written;
-}
-
-int cnl_ifname_valid(const char *name)
-{
-        size_t i;
-        size_t length;
-
-        if (name == NULL)
-                return 0;
-        length = strlen(name);
-        if (length == 0 || length >= IFNAMSIZ ||
-            strstr(name, "..") != NULL ||
-            !isalnum((unsigned char)name[0]))
-                return 0;
-        for (i = 1; i < length; i++) {
-                unsigned char c = (unsigned char)name[i];
-                if (!isalnum(c) && c != '_' && c != '-' && c != '.' &&
-                    c != ':')
-                        return 0;
-        }
-        return 1;
-}
-
-int cnl_config_token_valid(const char *token)
-{
-        size_t i;
-
-        if (token == NULL || token[0] == '\0' || strlen(token) >= IP_ARG_SIZE)
-                return 0;
-        for (i = 0; token[i] != '\0'; i++) {
-                unsigned char c = (unsigned char)token[i];
-                if (!isalnum(c) && strchr("_.:/%+-", c) == NULL)
-                        return 0;
-        }
-        return 1;
 }
 
 int libnet_connect(struct nl_sock *socket, int proto)
@@ -811,7 +848,6 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
         char *str_end;
         int table_id;
         int err = 0;
-        static int rt_tables_loaded = 0;
 
         /* Trim leading whitespace (tokens from strtok_r can have leading \t/\n) */
         str_start = input_str;
@@ -841,18 +877,7 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
                         CNL_LOG_ERROR("Invalid table ID %s\n", str_start);
                         return EINVAL;
                 }
-                table_id = rtnl_route_str2table(str_start);
-                if (table_id < 0) {
-                        if (rt_tables_loaded == 0) {
-                                if (rtnl_route_read_table_names(
-                                            "/etc/iproute2/rt_tables") >= 0)
-                                        rt_tables_loaded = 1;
-                                else
-                                        rt_tables_loaded = -1;
-                        }
-                        if (rt_tables_loaded == 1)
-                                table_id = rtnl_route_str2table(str_start);
-                }
+                table_id = libnet_route_table_id(str_start);
                 if (table_id < 0) {
                         CNL_LOG_ERROR("Unknown table name %s\n", str_start);
                         return EINVAL;
