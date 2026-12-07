@@ -91,16 +91,35 @@ libnet_status file_read(const char *file_name, char *buf, size_t count)
 {
         FILE *fp;
         libnet_status err = CNL_STATUS_FAILURE;
+        size_t read_count;
+        char *newline;
         errno_t rc;
 
+        if (file_name == NULL || buf == NULL || count == 0)
+                return err;
         rc = memset_s(buf, count, 0, count);
         ERR_CHK(rc);
+        if (rc != EOK)
+                return err;
 
         fp = fopen(file_name, "r");
         if(NULL == fp)
                 return err;
-        if(0 <= fread(buf, sizeof(char), count, fp))
+        read_count = fread(buf, sizeof(char), count, fp);
+        if (ferror(fp) || read_count == 0) {
+                fclose(fp);
+                return err;
+        }
+        newline = memchr(buf, '\n', read_count);
+        if (newline != NULL) {
+                *newline = '\0';
                 err = CNL_STATUS_SUCCESS;
+        } else if (read_count < count) {
+                buf[read_count] = '\0';
+                err = CNL_STATUS_SUCCESS;
+        } else {
+                CNL_LOG_ERROR("Read buffer is too small for %s\n", file_name);
+        }
         fclose(fp);
 
         return err;
@@ -713,6 +732,8 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
 {
         if (!cnl_ifname_valid(if_name))
                 return CNL_STATUS_FAILURE;
+        if (mac == NULL || size < 18)
+                return CNL_STATUS_FAILURE;
         char file_name[64] = {0};
         libnet_status err = CNL_STATUS_FAILURE;
         errno_t rc;
@@ -725,10 +746,9 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
 
         err = file_read(file_name, mac, size);
         if (err != CNL_STATUS_FAILURE) {
-                while (*mac != '\0')
-                        mac++;
-                if (*(--mac) == '\n')
-                        *mac = '\0';
+                char *newline = strchr(mac, '\n');
+                if (newline != NULL)
+                        *newline = '\0';
         }
         return err;
 }
@@ -2178,14 +2198,35 @@ static void bridge_get_slave_name_cb(struct nl_object *match, void *arg)
         uint32_t ifindex;
         struct bridge_info *bridge = arg;
         char name[IFNAMSIZ] = {0};
+        char *copy;
 
         ifindex = rtnl_link_get_ifindex((struct rtnl_link *)match);
         if (0 >= ifindex)
                 return;
-        if (!rtnl_link_i2name(bridge->link_cache, ifindex, name, sizeof(name)))
+        if (!rtnl_link_i2name(bridge->link_cache, ifindex, name, sizeof(name))) {
                 CNL_LOG_ERROR("Interface index %d does not exist\n",
                               ifindex);
-        bridge->slave_name[bridge->slave_count++] = strdup(name);
+                bridge_free_info(bridge);
+                bridge->slave_count = -1;
+                return;
+        }
+        if (bridge->slave_count < 0)
+                return;
+        if (bridge->slave_count >= MAX_SLAVE_COUNT) {
+                CNL_LOG_ERROR("Too many bridge slaves while reading %s\n",
+                              name);
+                bridge_free_info(bridge);
+                bridge->slave_count = -1;
+                return;
+        }
+        copy = strdup(name);
+        if (copy == NULL) {
+                CNL_LOG_ERROR("Unable to copy bridge slave name %s\n", name);
+                bridge_free_info(bridge);
+                bridge->slave_count = -1;
+                return;
+        }
+        bridge->slave_name[bridge->slave_count++] = copy;
 }
 
 /**
@@ -2232,6 +2273,10 @@ libnet_status bridge_get_info(char *bridge_name, struct bridge_info *bridge)
         }
 
         link = rtnl_link_alloc();
+        if (link == NULL) {
+                CNL_LOG_ERROR("Unable to allocate bridge match object\n");
+                goto FREE_CACHE;
+        }
         rtnl_link_set_master(link, ifindex);
 
         bridge->link_cache = link_cache;
@@ -2239,6 +2284,11 @@ libnet_status bridge_get_info(char *bridge_name, struct bridge_info *bridge)
                                 (void *)bridge);
 
         rtnl_link_put(link);
+        if (bridge->slave_count < 0) {
+                CNL_LOG_ERROR("Unable to collect complete bridge information\n");
+                bridge_free_info(bridge);
+                goto FREE_CACHE;
+        }
         err = CNL_STATUS_SUCCESS;
 FREE_CACHE:
         nl_cache_free(link_cache);
@@ -2258,10 +2308,13 @@ FREE_SOCKET:
 void bridge_free_info(struct bridge_info *bridge)
 {
         while (0 != bridge->slave_count) {
+                if (bridge->slave_count <= 0)
+                        break;
                 free(bridge->slave_name[bridge->slave_count-1]);
                 bridge->slave_name[bridge->slave_count-1] = NULL;
                 bridge->slave_count--;
         }
+        bridge->slave_count = 0;
 }
 
 // Helper function: Allocate and initialize a neighbour_info structure.
@@ -2314,16 +2367,32 @@ static void neighbour_get_cb(struct nl_object *match, void *arg)
 
         nl_addr2str(local_addr, buf, sizeof(buf));
         neigh_info->neigh_arr[neigh_info->neigh_count].local = strdup(buf);
+        if (neigh_info->neigh_arr[neigh_info->neigh_count].local == NULL) {
+                CNL_LOG_ERROR("Unable to copy neighbour address\n");
+                return;
+        }
 
         nl_addr2str(rtnl_neigh_get_lladdr((struct rtnl_neigh *) match), buf, sizeof(buf));
         neigh_info->neigh_arr[neigh_info->neigh_count].mac = strdup(buf);
+        if (neigh_info->neigh_arr[neigh_info->neigh_count].mac == NULL) {
+                CNL_LOG_ERROR("Unable to copy neighbour MAC\n");
+                free(neigh_info->neigh_arr[neigh_info->neigh_count].local);
+                neigh_info->neigh_arr[neigh_info->neigh_count].local = NULL;
+                return;
+        }
 
         // Fetch the interface index and retrieve the interface name
         int ifindex = rtnl_neigh_get_ifindex((struct rtnl_neigh *) match);
         // Allocate a link cache using the socket
-        struct nl_cache *link_cache;
-        if (rtnl_link_alloc_cache(sock, AF_UNSPEC, &link_cache) < 0) {
+        struct nl_cache *link_cache = NULL;
+        if (rtnl_link_alloc_cache(sock, AF_UNSPEC, &link_cache) < 0 ||
+            link_cache == NULL) {
                 CNL_LOG_ERROR("Unable to allocate rtnl link cache\n");
+                free(neigh_info->neigh_arr[neigh_info->neigh_count].local);
+                free(neigh_info->neigh_arr[neigh_info->neigh_count].mac);
+                neigh_info->neigh_arr[neigh_info->neigh_count].local = NULL;
+                neigh_info->neigh_arr[neigh_info->neigh_count].mac = NULL;
+                return;
         }
         struct rtnl_link *link = rtnl_link_get(link_cache, ifindex);
         if (link) {
@@ -2392,8 +2461,16 @@ libnet_status neighbour_get_list(struct neighbour_info *arr, char *mac, char *if
         }
 
         neigh_cache = libnet_neigh_alloc_cache(sock);
+        if (neigh_cache == NULL) {
+                CNL_LOG_ERROR("Unable to allocate neighbour cache\n");
+                goto FREE_SOCKET;
+        }
 
         neigh = libnet_neigh_alloc();
+        if (neigh == NULL) {
+                CNL_LOG_ERROR("Unable to allocate neighbour object\n");
+                goto FREE_NEIGH_CACHE;
+        }
         // If a valid MAC is provided, convert and set it in filter object "neigh"
         if (mac != NULL) {
                 unsigned char mac_addr[6];
@@ -2425,9 +2502,11 @@ libnet_status neighbour_get_list(struct neighbour_info *arr, char *mac, char *if
                                 neighbour_get_cb, (void *)&cb_data);
         if (nl_mac_addr)
                 nl_addr_put(nl_mac_addr);
-        rtnl_neigh_put(neigh);
-        nl_cache_put(neigh_cache);
         err = CNL_STATUS_SUCCESS;
+FREE_NEIGH_OBJECT:
+        rtnl_neigh_put(neigh);
+FREE_NEIGH_CACHE:
+        nl_cache_put(neigh_cache);
 FREE_SOCKET:
         nl_socket_free(sock);
 
