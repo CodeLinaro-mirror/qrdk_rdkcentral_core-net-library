@@ -38,6 +38,70 @@
 
 /************** Common helpers ******************/
 
+static int parse_unsigned_field(const char *input, unsigned long maximum,
+                                unsigned long *value)
+{
+        char *end;
+        unsigned long parsed;
+
+        if (input == NULL || input[0] == '\0' || !isdigit((unsigned char)input[0]))
+                return -1;
+        errno = 0;
+        parsed = strtoul(input, &end, 0);
+        if (errno == ERANGE || *end != '\0' || parsed > maximum)
+                return -1;
+        *value = parsed;
+        return 0;
+}
+
+static int config_fields_valid(const char *format, va_list args)
+{
+        const char *p;
+
+        for (p = format; *p != '\0'; p++) {
+                if (*p != '%')
+                        continue;
+                p++;
+                if (*p == '%')
+                        continue;
+                if (*p == 's') {
+                        if (!cnl_config_token_valid(va_arg(args, const char *)))
+                                return 0;
+                } else if (*p == 'd') {
+                        (void)va_arg(args, int);
+                } else if (*p == 'u') {
+                        (void)va_arg(args, unsigned int);
+                } else {
+                        return 0;
+                }
+        }
+        return 1;
+}
+
+int cnl_config_format(char *output, size_t output_size, const char *format, ...)
+{
+        va_list args;
+        va_list check;
+        int valid;
+        int written;
+
+        if (output == NULL || output_size == 0 || format == NULL) {
+                return -1;
+        }
+
+        va_start(args, format);
+        va_copy(check, args);
+        valid = config_fields_valid(format, check);
+        va_end(check);
+        written = valid ? vsnprintf(output, output_size, format, args) : -1;
+        va_end(args);
+        if (written < 0 || (size_t)written >= output_size) {
+                output[0] = '\0';
+                return -1;
+        }
+        return written;
+}
+
 int cnl_ifname_valid(const char *name)
 {
         size_t i;
@@ -483,7 +547,6 @@ int libnet_route_parse_metric(struct rtnl_route *route, char *options)
 
                 const char *metric_name;
                 const char *metric_str;
-                char *parse_tail;
                 unsigned long metric_val;
                 char *eq;
                 size_t i;
@@ -511,8 +574,7 @@ int libnet_route_parse_metric(struct rtnl_route *route, char *options)
                         return -EINVAL;
                 }
 
-                metric_val = strtoul(metric_str, &parse_tail, 0);
-                if (parse_tail == metric_str) {
+                if (parse_unsigned_field(metric_str, UINT32_MAX, &metric_val) != 0) {
                         CNL_LOG_ERROR("Metric \"%s\" value \"%s\" is not a valid integer\n",
                                 metric_name, metric_str);
                         return -EINVAL;
@@ -553,7 +615,6 @@ int libnet_route_parse_nexthop(struct rtnl_route *rt_route, char *subopts,
         unsigned long weight_val;
         struct rtnl_nexthop *nexthop;
         char *tok_val;
-        char *scan_end;
         struct nl_addr *nh_addr;
         int link_idx;
         int status = 0;
@@ -609,8 +670,8 @@ int libnet_route_parse_nexthop(struct rtnl_route *rt_route, char *subopts,
                         break;
 
                 case NEXTHOP_WEIGHT:
-                        weight_val = strtoul(tok_val, &scan_end, 0);
-                        if (scan_end == tok_val) {
+                        if (parse_unsigned_field(tok_val, UINT32_MAX,
+                                                 &weight_val) != 0) {
                                 CNL_LOG_ERROR("Invalid weight %s, not numeric\n", tok_val);
                                 return EINVAL;
                         }
@@ -657,10 +718,8 @@ FREE_ADDR:
 int libnet_route_parse_prio(struct rtnl_route *route, char *input_str)
 {
         unsigned long numeric_val;
-        char *scan_end;
 
-        numeric_val = strtoul(input_str, &scan_end, 0);
-        if (scan_end == input_str) {
+        if (parse_unsigned_field(input_str, UINT32_MAX, &numeric_val) != 0) {
                 CNL_LOG_ERROR("Priority must be a valid decimal or hex integer\n");
                 return -1;
         }
@@ -676,11 +735,13 @@ int libnet_route_parse_prio(struct rtnl_route *route, char *input_str)
 int libnet_route_parse_protocol(struct rtnl_route *route, char *input_str)
 {
         unsigned long numeric_val;
-        char *scan_end;
         int protocol_id;
 
-        numeric_val = strtoul(input_str, &scan_end, 0);
-        if (scan_end == input_str) {
+        if (parse_unsigned_field(input_str, UINT8_MAX, &numeric_val) != 0) {
+                if (isdigit((unsigned char)input_str[0])) {
+                        CNL_LOG_ERROR("Invalid routing protocol %s\n", input_str);
+                        return -1;
+                }
                 if ((protocol_id = rtnl_route_str2proto(input_str)) < 0) {
                         CNL_LOG_ERROR("Routing protocol \"%s\" is not known to the kernel\n",
                                 input_str);
@@ -746,12 +807,11 @@ FREE_ADDR:
 int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
 {
         unsigned long numeric_val;
-        char *scan_end;
         char *str_start;
         char *str_end;
         int table_id;
         int err = 0;
-        static int rt_tables_loaded = 0;  /* Cache to avoid repeated file reads */
+        static int rt_tables_loaded = 0;
 
         /* Trim leading whitespace (tokens from strtok_r can have leading \t/\n) */
         str_start = input_str;
@@ -776,32 +836,26 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
                 return EINVAL;
         }
 
-        numeric_val = strtoul(str_start, &scan_end, 0);
-
-        /* Treat as numeric only if entire string is consumed
-         * Now input is already trimmed, so this works correctly */
-        if (scan_end == str_start || *scan_end != '\0') {
-                /* Not a pure number, try standard table names first */
+        if (parse_unsigned_field(str_start, INT_MAX, &numeric_val) != 0) {
+                if (isdigit((unsigned char)str_start[0])) {
+                        CNL_LOG_ERROR("Invalid table ID %s\n", str_start);
+                        return EINVAL;
+                }
                 table_id = rtnl_route_str2table(str_start);
                 if (table_id < 0) {
-                        /* Load custom table names from /etc/iproute2/rt_tables using libnl
-                         * Cache the load attempt to avoid repeated disk I/O
-                         * States: 0 = not attempted, 1 = success, -1 = failed */
                         if (rt_tables_loaded == 0) {
-                                if (rtnl_route_read_table_names("/etc/iproute2/rt_tables") >= 0) {
+                                if (rtnl_route_read_table_names(
+                                            "/etc/iproute2/rt_tables") >= 0)
                                         rt_tables_loaded = 1;
-                                } else {
+                                else
                                         rt_tables_loaded = -1;
-                                }
                         }
-                        /* Retry lookup only if file was successfully loaded */
-                        if (rt_tables_loaded == 1) {
+                        if (rt_tables_loaded == 1)
                                 table_id = rtnl_route_str2table(str_start);
-                        }
-                        if (table_id < 0) {
-                                CNL_LOG_ERROR("Unknown table name %s\n", str_start);
-                                return EINVAL;
-                        }
+                }
+                if (table_id < 0) {
+                        CNL_LOG_ERROR("Unknown table name %s\n", str_start);
+                        return EINVAL;
                 }
         }
         else {

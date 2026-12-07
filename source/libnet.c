@@ -1119,6 +1119,25 @@ FREE_SOCKET:
  * @param args Routing configuration [default, device, table, via].
  * @return libnet_status Status of the operation.
  */
+static int append_route_field(char *destination, size_t destination_size,
+                              const char *prefix, const char *value)
+{
+        size_t used;
+        int written;
+
+        if (destination == NULL || prefix == NULL || value == NULL ||
+            destination_size == 0)
+                return -1;
+        used = strnlen(destination, destination_size);
+        if (used >= destination_size)
+                return -1;
+        written = snprintf(destination + used, destination_size - used,
+                           "%s%s,", prefix, value);
+        if (written < 0 || (size_t)written >= destination_size - used)
+                return -1;
+        return 0;
+}
+
 libnet_status route_add(char *args)
 {
         struct nl_sock *sock;
@@ -1185,16 +1204,22 @@ libnet_status route_add(char *args)
                 } else if(0 == strcmp(token, "dev")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(nexthop,"dev=");
-                                strcat(nexthop,token);
-                                strcat(nexthop,",");
+                                if (!cnl_ifname_valid(token) ||
+                                    append_route_field(nexthop, sizeof(nexthop),
+                                                       "dev=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid or oversized route device\n");
+                                        goto FREE_ROUTE;
+                                }
                         }
                 } else if(0 == strcmp(token, "via")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(nexthop,"via=");
-                                strcat(nexthop,token);
-                                strcat(nexthop,",");
+                                if (!cnl_config_token_valid(token) ||
+                                    append_route_field(nexthop, sizeof(nexthop),
+                                                       "via=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid or oversized route gateway\n");
+                                        goto FREE_ROUTE;
+                                }
                         }
                 } else if(0 == strcmp(token, "src")) {
                         token = strtok_r(NULL, " ", &saveptr);
@@ -1215,9 +1240,12 @@ libnet_status route_add(char *args)
                 } else if(0 == strcmp(token, "mtu")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(metric,"mtu=");
-                                strcat(metric,token);
-                                strcat(metric,",");
+                                if (!cnl_config_token_valid(token) ||
+                                    append_route_field(metric, sizeof(metric),
+                                                       "mtu=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid or oversized route MTU\n");
+                                        goto FREE_ROUTE;
+                                }
                                 if (libnet_route_parse_metric(route, metric) < 0) {
                                         CNL_LOG_ERROR("%s: Unable to parse mtu field\n", args);
                                         goto FREE_ROUTE;
@@ -1377,16 +1405,22 @@ libnet_status route_delete(char *args)
                 } else if(0 == strcmp(token, "dev")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(nexthop,"dev=");
-                                strcat(nexthop,token);
-                                strcat(nexthop,",");
+                                if (!cnl_ifname_valid(token) ||
+                                    append_route_field(nexthop, sizeof(nexthop),
+                                                       "dev=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid or oversized route device\n");
+                                        goto FREE_ROUTE;
+                                }
                         }
                 } else if(0 == strcmp(token, "via")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(nexthop,"via=");
-                                strcat(nexthop,token);
-                                strcat(nexthop,",");
+                                if (!cnl_config_token_valid(token) ||
+                                    append_route_field(nexthop, sizeof(nexthop),
+                                                       "via=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid or oversized route gateway\n");
+                                        goto FREE_ROUTE;
+                                }
                         }
                 } else if(0 == strcmp(token, "src")) {
                         token = strtok_r(NULL, " ", &saveptr);
@@ -1407,9 +1441,12 @@ libnet_status route_delete(char *args)
                 } else if(0 == strcmp(token, "mtu")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(metric,"mtu=");
-                                strcat(metric,token);
-                                strcat(metric,",");
+                                if (!cnl_config_token_valid(token) ||
+                                    append_route_field(metric, sizeof(metric),
+                                                       "mtu=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid or oversized route MTU\n");
+                                        goto FREE_ROUTE;
+                                }
                                 if (libnet_route_parse_metric(route, metric) < 0) {
                                         CNL_LOG_ERROR("%s: Unable to parse mtu field\n", args);
                                         goto FREE_ROUTE;
