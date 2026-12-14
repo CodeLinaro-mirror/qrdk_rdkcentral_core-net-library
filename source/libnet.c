@@ -1223,6 +1223,7 @@ libnet_status route_add(char *args)
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
                                 if (!cnl_ifname_valid(token) ||
+                                    !cnl_config_token_valid(token) ||
                                     append_route_field(nexthop, sizeof(nexthop),
                                                        "dev=", token) != 0) {
                                         CNL_LOG_ERROR("Invalid or oversized route device\n");
@@ -1426,6 +1427,7 @@ libnet_status route_delete(char *args)
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
                                 if (!cnl_ifname_valid(token) ||
+                                    !cnl_config_token_valid(token) ||
                                     append_route_field(nexthop, sizeof(nexthop),
                                                        "dev=", token) != 0) {
                                         CNL_LOG_ERROR("Invalid or oversized route device\n");
