@@ -189,6 +189,7 @@ int validate_ip_address(const char *ip) {
 
 static int execute_program(char *output, size_t output_size,
                            const char *program, ...);
+static int execute_program_capture(char **capture, const char *program, ...);
 
 /*C001*/
 static int cli_ifname_valid(const char *name)
@@ -542,6 +543,99 @@ static int execute_program(char *output, size_t output_size,
         WEXITSTATUS(status) != 0 || truncated)
         return -1;
     return 0;
+}
+
+/*C001*/
+static int execute_program_capture(char **capture, const char *program, ...)
+{
+    char *argv[32];
+    char *const clean_env[] = {
+        "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
+        "LC_ALL=C",
+        NULL
+    };
+    const char *program_path;
+    const char *arg;
+    va_list args;
+    FILE *stream;
+    long length;
+    size_t read_count;
+    int argc = 0;
+    int status;
+    pid_t pid;
+
+    if (capture == NULL)
+        return -1;
+    *capture = NULL;
+
+    if (strcmp(program ? program : "", "ip") == 0)
+        program_path = "/sbin/ip";
+    else if (strcmp(program ? program : "", "ifconfig") == 0)
+        program_path = "/sbin/ifconfig";
+    else if (strcmp(program ? program : "", "brctl") == 0)
+        program_path = "/usr/sbin/brctl";
+    else
+        return -1;
+
+    argv[argc++] = (char *)program;
+    va_start(args, program);
+    while ((arg = va_arg(args, const char *)) != NULL) {
+        if (argc >= (int)(sizeof(argv) / sizeof(argv[0])) - 1) {
+            va_end(args);
+            return -1;
+        }
+        argv[argc++] = (char *)arg;
+    }
+    va_end(args);
+    argv[argc] = NULL;
+
+    stream = tmpfile();
+    if (stream == NULL)
+        return -1;
+
+    pid = fork();
+    if (pid < 0) {
+        fclose(stream);
+        return -1;
+    }
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_RDWR);
+        int stream_fd = fileno(stream);
+
+        if (devnull >= 0) {
+            dup2(devnull, STDIN_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        dup2(stream_fd, STDOUT_FILENO);
+        execve(program_path, argv, clean_env);
+        _exit(127);
+    }
+
+    if (waitpid(pid, &status, 0) < 0 || !WIFEXITED(status) ||
+        WEXITSTATUS(status) != 0)
+        goto fail;
+    if (fseek(stream, 0, SEEK_END) != 0 ||
+        (length = ftell(stream)) < 0)
+        goto fail;
+    if (rewind(stream), ferror(stream))
+        goto fail;
+
+    *capture = calloc((size_t)length + 1, 1);
+    if (*capture == NULL)
+        goto fail;
+    read_count = fread(*capture, 1, (size_t)length, stream);
+    if (read_count != (size_t)length || ferror(stream)) {
+        free(*capture);
+        *capture = NULL;
+        goto fail;
+    }
+    fclose(stream);
+    return 0;
+
+fail:
+    fclose(stream);
+    return -1;
 }
 
 /*C001*/
@@ -1529,14 +1623,17 @@ int handle_addr_add(int argc, char *argv[]) {
         return -1;
     }
 
-    char output[2048] = {0};
-    if (execute_program(output, sizeof(output), "ip", "address", "show", "dev",
-                        if_name, NULL) != 0 ||
+    char *output = NULL;
+    const char *family_flag = strchr(ip_with_mask, ':') != NULL ? "-6" : "-4";
+    if (execute_program_capture(&output, "ip", family_flag, "address", "show",
+                                "dev", if_name, "to", ip_with_mask, NULL) != 0 ||
         !text_has_token(output, ip_with_mask)) {
+        free(output);
         printf("FAIL: Validation failed for address: %s\n", args);
         log_to_file("FAIL: Address not present in system after addition.");
         return -1;
     }
+    free(output);
     printf("PASS: Validation successful for address: %s\n", args);
 
     // Validate lifetime fields if present
@@ -1627,18 +1724,23 @@ int handle_addr_delete(int argc, char *argv[]) {
         return -1;
     }
 
-    char output[2048] = {0};
-    int present = execute_program(output, sizeof(output), "ip", "address", "show",
-                                  "dev", if_name, NULL);
+    char *output = NULL;
+    const char *family_flag = strchr(ip_with_mask, ':') != NULL ? "-6" : "-4";
+    int present = execute_program_capture(&output, "ip", family_flag, "address",
+                                          "show", "dev", if_name, "to",
+                                          ip_with_mask, NULL);
     if (present != 0) {
+        free(output);
         printf("FAIL: Unable to verify address after deletion: %s\n", args);
         return -1;
     }
     if (text_has_token(output, ip_with_mask)) {
+        free(output);
         printf("FAIL: Validation failed. Address still present: %s\n", args);
         log_to_file("FAIL: Address still present after deletion.");
         return -1;
     }
+    free(output);
 
     printf("PASS: Validation successful. Address is no longer present: %s\n", args);
     char log_msg[128];
@@ -1696,23 +1798,26 @@ int handle_rule_add(int argc, char *argv[]) {
     }
     free(args_copy);
 
-    char output[4096] = {0};
+    char *output = NULL;
     int command_result;
     if (family_flag[0])
-        command_result = execute_program(output, sizeof(output), "ip", family_flag,
-                                         "rule", "show", NULL);
+        command_result = execute_program_capture(&output, "ip", family_flag,
+                                                 "rule", "show", NULL);
     else
-        command_result = execute_program(output, sizeof(output), "ip", "rule",
-                                         "show", NULL);
+        command_result = execute_program_capture(&output, "ip", "rule", "show",
+                                                 NULL);
     if (command_result != 0) {
+        free(output);
         printf("FAIL: Could not fetch rule table.\n");
         return -1;
     }
 
     if (rule_output_matches(output, from, to, iif, oif, table, prio)) {
+        free(output);
         printf("PASS: Rule fields validated successfully.\n");
         return 0;
     } else {
+        free(output);
         if (from[0])   printf("FAIL: 'from %s' not found in rule.\n", from);
         if (to[0])     printf("FAIL: 'to %s' not found in rule.\n", to);
         if (iif[0])    printf("FAIL: 'iif %s' not found in rule.\n", iif);
@@ -1772,23 +1877,26 @@ int handle_rule_delete(int argc, char *argv[]) {
     }
     free(args_copy);
 
-    char output[4096] = {0};
+    char *output = NULL;
     int command_result;
     if (family_flag[0])
-        command_result = execute_program(output, sizeof(output), "ip", family_flag,
-                                         "rule", "show", NULL);
+        command_result = execute_program_capture(&output, "ip", family_flag,
+                                                 "rule", "show", NULL);
     else
-        command_result = execute_program(output, sizeof(output), "ip", "rule",
-                                         "show", NULL);
+        command_result = execute_program_capture(&output, "ip", "rule", "show",
+                                                 NULL);
     if (command_result != 0) {
+        free(output);
         printf("FAIL: Could not fetch rule table.\n");
         return -1;
     }
 
     if (!rule_output_matches(output, from, to, iif, oif, table, prio)) {
+        free(output);
         printf("PASS: Validation successful. Rule is no longer present.\n");
         return 0;
     } else {
+        free(output);
         printf("FAIL: Validation failed. Rule still present in table.\n");
         return -1;
     }
@@ -2119,9 +2227,12 @@ int handle_interface_set_flags(int argc, char *argv[]) {
 
     char *if_name = argv[2];
     char *end = NULL;
+    const char *flag_start = argv[3];
+    while (isspace((unsigned char)*flag_start))
+        flag_start++;
     errno = 0;
     unsigned long parsed_flags = strtoul(argv[3], &end, 0);
-    if (!cli_ifname_valid(if_name) || argv[3][0] == '-' ||
+    if (!cli_ifname_valid(if_name) || *flag_start == '-' ||
         errno == ERANGE || end == argv[3] || *end != '\0' ||
         parsed_flags > UINT32_MAX) {
         printf("Invalid interface name or flags.\n");
