@@ -188,7 +188,7 @@ int libnet_route_table_id(const char *name)
                 CNL_LOG_ERROR("Failed to initialize route table names: %s\n",
                               strerror(ret));
         }
-        if (table_names_file_changed())
+        if (table_names_status < 0 || table_names_file_changed())
                 load_table_names();
         for (entry = table_names; entry != NULL; entry = entry->next) {
                 if (strcmp(entry->name, name) == 0) {
