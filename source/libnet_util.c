@@ -991,11 +991,13 @@ FREE_ADDR:
 /*H001*/
 int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
 {
+        char table_name[IP_ARG_SIZE];
         unsigned long numeric_val;
         char *str_start;
         char *str_end;
-        int table_id;
-        int err = 0;
+        size_t name_length;
+        uint32_t table_id;
+        int named_table_id;
         static int rt_tables_loaded = 0;
 
         /* Trim leading whitespace (tokens from strtok_r can have leading \t/\n) */
@@ -1013,17 +1015,17 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
                 *(str_end - 1) == '\n' || *(str_end - 1) == '\r')) {
                 str_end--;
         }
-        *str_end = '\0';
-
-        /* Check if string is empty after trimming (prevents whitespace-only being treated as 0) */
-        if (*str_start == '\0') {
-                CNL_LOG_ERROR("Empty table name after trimming whitespace\n");
+        name_length = (size_t)(str_end - str_start);
+        if (name_length == 0 || name_length >= sizeof(table_name)) {
+                CNL_LOG_ERROR("Invalid table name length\n");
                 return EINVAL;
         }
+        memcpy(table_name, str_start, name_length);
+        table_name[name_length] = '\0';
 
-        if (parse_unsigned_field(str_start, UINT32_MAX, &numeric_val) != 0) {
-                table_id = rtnl_route_str2table(str_start);
-                if (table_id < 0) {
+        if (parse_unsigned_field(table_name, UINT32_MAX, &numeric_val) != 0) {
+                named_table_id = rtnl_route_str2table(table_name);
+                if (named_table_id < 0) {
                         if (rt_tables_loaded == 0) {
                                 if (rtnl_route_read_table_names(
                                             "/etc/iproute2/rt_tables") >= 0)
@@ -1032,19 +1034,21 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
                                         rt_tables_loaded = -1;
                         }
                         if (rt_tables_loaded == 1)
-                                table_id = rtnl_route_str2table(str_start);
+                                named_table_id =
+                                        rtnl_route_str2table(table_name);
                 }
-                if (table_id < 0) {
-                        CNL_LOG_ERROR("Unknown table name %s\n", str_start);
+                if (named_table_id < 0) {
+                        CNL_LOG_ERROR("Unknown table name %s\n", table_name);
                         return EINVAL;
                 }
+                table_id = (uint32_t)named_table_id;
         }
         else {
-                table_id = numeric_val;
+                table_id = (uint32_t)numeric_val;
         }
 
         rtnl_route_set_table(rt_route, table_id);
-        return err;
+        return 0;
 }
 
 /*
