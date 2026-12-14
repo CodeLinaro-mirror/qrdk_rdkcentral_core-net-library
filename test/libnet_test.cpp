@@ -425,17 +425,45 @@ TEST_F(BridgeTestSuite, BridgeGetInfo)
 }
 
 /*H005*/
+class BridgeLinkCleanup {
+public:
+    explicit BridgeLinkCleanup(const std::string &bridge)
+        : bridge_(bridge)
+    {
+    }
+
+    ~BridgeLinkCleanup()
+    {
+        for (const auto &link : links_) {
+            interfaceRemoveFromBridgeSystemCommand(link, bridge_);
+            deleteInterfaceSystemCommand(link);
+        }
+    }
+
+    const std::string &add(const std::string &link)
+    {
+        links_.push_back(link);
+        return links_.back();
+    }
+
+private:
+    std::string bridge_;
+    std::vector<std::string> links_;
+};
+
+/*H005*/
 TEST_F(BridgeTestSuite, BridgeGetInfoSlaveCapacity)
 {
     const std::string bridgeName = testNS::testBridgeName;
-    std::vector<std::string> links;
+    BridgeLinkCleanup cleanup(bridgeName);
 
     for (int i = 0; i < MAX_SLAVE_COUNT + 1; i++)
-        links.push_back("brsl" + std::to_string(i));
+        cleanup.add("brsl" + std::to_string(i));
 
     for (int i = 0; i < MAX_SLAVE_COUNT; i++) {
-        ASSERT_TRUE(createInterfaceSystemCommand(links[i], "dummy"));
-        ASSERT_TRUE(interfaceAddToBridgeSystemCommand(links[i], bridgeName));
+        const std::string link = "brsl" + std::to_string(i);
+        ASSERT_TRUE(createInterfaceSystemCommand(link, "dummy"));
+        ASSERT_TRUE(interfaceAddToBridgeSystemCommand(link, bridgeName));
     }
 
     struct bridge_info info = {0};
@@ -444,19 +472,16 @@ TEST_F(BridgeTestSuite, BridgeGetInfoSlaveCapacity)
     EXPECT_EQ(MAX_SLAVE_COUNT, info.slave_count);
     bridge_free_info(&info);
 
-    ASSERT_TRUE(createInterfaceSystemCommand(links[MAX_SLAVE_COUNT], "dummy"));
-    ASSERT_TRUE(interfaceAddToBridgeSystemCommand(links[MAX_SLAVE_COUNT],
-                                                 bridgeName));
+    const std::string extraLink =
+        "brsl" + std::to_string(MAX_SLAVE_COUNT);
+    ASSERT_TRUE(createInterfaceSystemCommand(extraLink, "dummy"));
+    ASSERT_TRUE(interfaceAddToBridgeSystemCommand(extraLink, bridgeName));
     ASSERT_EQ(CNL_STATUS_FAILURE,
               bridge_get_info(const_cast<char *>(bridgeName.c_str()), &info));
     EXPECT_EQ(0, info.slave_count);
     for (int i = 0; i < MAX_SLAVE_COUNT; i++)
         EXPECT_EQ(nullptr, info.slave_name[i]);
 
-    for (const auto &link : links) {
-        interfaceRemoveFromBridgeSystemCommand(link, bridgeName);
-        deleteInterfaceSystemCommand(link);
-    }
 }
 
 void bridgeFreeInfoSubroutine(const std::string& bridgeName, struct bridge_info& info)
