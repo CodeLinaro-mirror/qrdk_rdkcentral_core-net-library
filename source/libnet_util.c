@@ -102,6 +102,7 @@ int cnl_config_format(char *output, size_t output_size, const char *format, ...)
         return written;
 }
 
+/*C001*/
 int cnl_ifname_valid(const char *name)
 {
         size_t i;
@@ -123,6 +124,8 @@ int cnl_ifname_valid(const char *name)
         return 1;
 }
 
+/*C001*/
+/*H001*/
 int cnl_config_token_valid(const char *token)
 {
         size_t i;
@@ -163,6 +166,7 @@ struct nl_sock *libnet_alloc_socket(void)
         return socket;
 }
 
+/*C001*/
 int libnet_addr_parse(const char *str, int family, struct nl_addr **addr)
 {
         int err = 0;
