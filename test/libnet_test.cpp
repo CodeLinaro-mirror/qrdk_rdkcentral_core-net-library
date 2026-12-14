@@ -714,6 +714,22 @@ TEST_F(InterfaceTestSuite, InterfaceGetMacFail)
     ASSERT_NE(0, interface_get_mac(interfaceName.c_str(), mac, sz));
 }
 
+TEST(FileReadRegressionTest, PreservesByteCountedReads)
+{
+    const char contents[] = {'a', '\n', 'b', 'c'};
+    char output[4] = {0};
+    FILE *file = fopen(testNS::tmpFile.c_str(), "wb");
+
+    ASSERT_NE(nullptr, file);
+    ASSERT_EQ(sizeof(contents), fwrite(contents, 1, sizeof(contents), file));
+    ASSERT_EQ(0, fclose(file));
+
+    EXPECT_EQ(CNL_STATUS_SUCCESS,
+              file_read(testNS::tmpFile.c_str(), output, sizeof(output)));
+    EXPECT_EQ(0, memcmp(contents, output, sizeof(contents)));
+    EXPECT_EQ(0, remove(testNS::tmpFile.c_str()));
+}
+
 TEST_F(InterfaceTestSuite, InterfaceSetMac)
 {
     std::string interfaceName = testNS::ephimeralInterfaceName;
