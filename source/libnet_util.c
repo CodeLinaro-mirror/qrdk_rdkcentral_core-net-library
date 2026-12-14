@@ -1057,9 +1057,8 @@ FREE_ADDR:
 }
 
 /*
- * Try to parse input_str first as a decimal/hex integer with strtoul; if that
- * fails, resolve it by name via rtnl_route_str2table.  Then set the routing
- * table on the route via rtnl_route_set_table.
+ * Resolve input_str through the component-owned table helper, which supports
+ * numeric IDs, configured aliases, and built-in table names.
  */
 /*H001*/
 /*H004*/
