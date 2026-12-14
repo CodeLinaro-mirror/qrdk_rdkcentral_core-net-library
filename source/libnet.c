@@ -87,6 +87,7 @@ libnet_status file_write(const char *file_name ,const char *buf, size_t count)
  *
  * Read from file to buffer
  */
+/*H007*/
 libnet_status file_read(const char *file_name, char *buf, size_t count)
 {
         FILE *fp;
@@ -740,6 +741,7 @@ libnet_status interface_set_mtu(const char *if_name, char *val)
  * Get mac address of an interface
  */
 /*C001*/
+/*H007*/
 libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
 {
         if (!cnl_ifname_valid(if_name))
@@ -2217,6 +2219,7 @@ FREE_SOCKET:
         return err;
 }
 
+/*H005*/
 static void bridge_get_slave_name_cb(struct nl_object *match, void *arg)
 {
         uint32_t ifindex;
@@ -2260,6 +2263,7 @@ static void bridge_get_slave_name_cb(struct nl_object *match, void *arg)
  * Get bridge details
  */
 /*C001*/
+/*H005*/
 libnet_status bridge_get_info(char *bridge_name, struct bridge_info *bridge)
 {
         if (!cnl_ifname_valid(bridge_name))
@@ -2330,6 +2334,7 @@ FREE_SOCKET:
  * @bridge: bridge_info memory to free
  * Free bridge_info members
  */
+/*H005*/
 void bridge_free_info(struct bridge_info *bridge)
 {
         while (0 != bridge->slave_count) {
@@ -2360,6 +2365,7 @@ struct neighbour_info* init_neighbour_info(void) {
         return nei_info;
     }
 
+/*H006*/
 static void neighbour_get_cb(struct nl_object *match, void *arg)
 {
         struct neighbour_cb_data *cb_data = arg;
@@ -2465,6 +2471,7 @@ static void neighbour_get_cb(struct nl_object *match, void *arg)
  * Get bridge details
  */
 /*C001*/
+/*H006*/
 libnet_status neighbour_get_list(struct neighbour_info *arr, char *mac, char *if_name, int af_filter)
 {
         if (arr == NULL ||

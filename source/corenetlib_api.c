@@ -1996,6 +1996,7 @@ int handle_interface_set_flags(int argc, char *argv[]) {
     }
 }
 
+/*H002*/
 int handle_neighbour_free_neigh(int argc, char *argv[]) {
     struct neighbour_info *neigh_info = init_neighbour_info();
     if (neigh_info == NULL) {
