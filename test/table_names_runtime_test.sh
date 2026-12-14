@@ -4,8 +4,8 @@ set -eu
 probe=${1:?missing table-name probe}
 
 unshare -m -n /bin/sh -eu -c '
-    mount -t tmpfs tmpfs /tmp
     mkdir -p /tmp/cnl-iproute2
+    mount -t tmpfs tmpfs /tmp/cnl-iproute2
     mount -t tmpfs tmpfs /etc/iproute2
     ip link set lo up
     printf "100 high004\n" >/etc/iproute2/rt_tables

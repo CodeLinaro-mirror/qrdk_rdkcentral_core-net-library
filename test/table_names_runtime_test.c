@@ -1,9 +1,11 @@
 #undef NDEBUG
 #include <assert.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include <netlink/addr.h>
 
@@ -22,6 +24,23 @@ static void rewrite_names(const char *contents)
     assert(file != NULL);
     assert(fputs(contents, file) >= 0);
     assert(fclose(file) == 0);
+    usleep(10000);
+}
+
+static void rewrite_preserving_mtime(const char *contents)
+{
+    struct stat before;
+    struct timespec times[2];
+    FILE *file;
+
+    assert(stat("/etc/iproute2/rt_tables", &before) == 0);
+    file = fopen("/etc/iproute2/rt_tables", "w");
+    assert(file != NULL);
+    assert(fputs(contents, file) >= 0);
+    assert(fclose(file) == 0);
+    times[0] = before.st_atim;
+    times[1] = before.st_mtim;
+    assert(utimensat(AT_FDCWD, "/etc/iproute2/rt_tables", times, 0) == 0);
     usleep(10000);
 }
 
@@ -82,12 +101,18 @@ int main(void)
     char rule_args[] =
         "-4 from 198.51.100.1/32 table high004 prio 12345";
     char long_comment[320];
+    char oversized[160];
+    char oversized_lookup[128];
     int i;
 
     assert(libnet_route_table_id("main") == 254);
     assert(libnet_route_table_id("MAIN") == 254);
     assert(libnet_route_table_id("compat") == 252);
     assert(libnet_route_table_id("definitely_missing") == -1);
+
+    rewrite_preserving_mtime("200 high004\n");
+    assert(libnet_route_table_id("high004") == 200);
+    rewrite_names("100 high004\n");
 
     assert(pthread_barrier_init(&barrier, NULL, THREAD_COUNT) == 0);
     for (i = 0; i < THREAD_COUNT; i++)
@@ -120,6 +145,15 @@ int main(void)
     long_comment[301] = '\0';
     rewrite_names(long_comment);
     assert(libnet_route_table_id("retained_alias") == 200);
+
+    memset(oversized, 'a', sizeof(oversized));
+    memcpy(oversized, "100 ", 4);
+    oversized[4 + 128] = '\n';
+    oversized[4 + 128 + 1] = '\0';
+    rewrite_names(oversized);
+    memset(oversized_lookup, 'a', sizeof(oversized_lookup) - 1);
+    oversized_lookup[sizeof(oversized_lookup) - 1] = '\0';
+    assert(libnet_route_table_id(oversized_lookup) == -1);
 
     write_slow_names();
     assert(pthread_barrier_init(&cancel_barrier, NULL, 2) == 0);

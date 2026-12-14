@@ -55,6 +55,7 @@ static dev_t table_names_device;
 static ino_t table_names_inode;
 static off_t table_names_size;
 static struct timespec table_names_mtime;
+static struct timespec table_names_ctime;
 /*H004*/
 struct route_table_name {
         unsigned int id;
@@ -76,6 +77,7 @@ static void remember_table_names_metadata(void)
         table_names_inode = st.st_ino;
         table_names_size = st.st_size;
         table_names_mtime = st.st_mtim;
+        table_names_ctime = st.st_ctim;
         table_names_metadata_valid = 1;
 }
 
@@ -91,7 +93,9 @@ static int table_names_file_changed(void)
                st.st_ino != table_names_inode ||
                st.st_size != table_names_size ||
                st.st_mtim.tv_sec != table_names_mtime.tv_sec ||
-               st.st_mtim.tv_nsec != table_names_mtime.tv_nsec;
+               st.st_mtim.tv_nsec != table_names_mtime.tv_nsec ||
+               st.st_ctim.tv_sec != table_names_ctime.tv_sec ||
+               st.st_ctim.tv_nsec != table_names_ctime.tv_nsec;
 }
 
 /*H004*/
@@ -99,7 +103,8 @@ static void load_table_names(void)
 {
         struct route_table_name *new_names = NULL;
         struct route_table_name *entry;
-        char line[256];
+        char *line = NULL;
+        size_t line_capacity = 0;
         FILE *file;
 
         remember_table_names_metadata();
@@ -109,71 +114,68 @@ static void load_table_names(void)
                 goto REPLACE;
         }
 
-        while (fgets(line, sizeof(line), file) != NULL) {
+        while (getline(&line, &line_capacity, file) >= 0) {
                 unsigned long id;
                 char *comment = strchr(line, '#');
                 char name[128];
                 char *end;
+                char *name_start;
+                char *name_end;
+                size_t name_length;
 
-                if (strchr(line, '\n') == NULL &&
-                    strlen(line) == sizeof(line) - 1) {
-                        int character;
-
-                        while ((character = fgetc(file)) != '\n' &&
-                               character != EOF) {
-                        }
-                        if (comment == NULL)
-                                continue;
-                }
                 if (comment != NULL)
                         *comment = '\0';
                 errno = 0;
                 id = strtoul(line, &end, 0);
                 if (line == end || errno == ERANGE ||
-                    id > UINT32_MAX || sscanf(end, " %127s", name) != 1)
+                    id > UINT32_MAX)
                         continue;
+                name_start = end;
+                while (isspace((unsigned char)*name_start))
+                        name_start++;
+                name_end = name_start;
+                while (*name_end != '\0' &&
+                       !isspace((unsigned char)*name_end))
+                        name_end++;
+                name_length = (size_t)(name_end - name_start);
+                if (name_length == 0 || name_length >= sizeof(name))
+                        continue;
+                while (isspace((unsigned char)*name_end))
+                        name_end++;
+                if (*name_end != '\0')
+                        continue;
+                memcpy(name, name_start, name_length);
+                name[name_length] = '\0';
                 entry = calloc(1, sizeof(*entry));
                 if (entry == NULL) {
-                        fclose(file);
-                        table_names_status = -1;
-                        while (new_names != NULL) {
-                                entry = new_names;
-                                new_names = entry->next;
-                                free(entry->name);
-                                free(entry);
-                        }
-                        goto REPLACE;
+                        goto LOAD_FAILED;
                 }
                 entry->id = (unsigned int)id;
                 entry->name = strdup(name);
                 if (entry->name == NULL) {
-                        fclose(file);
                         free(entry);
-                        table_names_status = -1;
-                        while (new_names != NULL) {
-                                entry = new_names;
-                                new_names = entry->next;
-                                free(entry->name);
-                                free(entry);
-                        }
-                        goto REPLACE;
+                        goto LOAD_FAILED;
                 }
                 entry->next = new_names;
                 new_names = entry;
         }
-        if (ferror(file)) {
-                fclose(file);
-                table_names_status = -1;
-                while (new_names != NULL) {
-                        entry = new_names;
-                        new_names = entry->next;
-                        free(entry->name);
-                        free(entry);
-                }
-                goto REPLACE;
-        }
+        if (!feof(file))
+                goto LOAD_FAILED;
+        free(line);
         fclose(file);
         table_names_status = 0;
+        goto REPLACE;
+
+LOAD_FAILED:
+        free(line);
+        fclose(file);
+        table_names_status = -1;
+        while (new_names != NULL) {
+                entry = new_names;
+                new_names = entry->next;
+                free(entry->name);
+                free(entry);
+        }
 
 REPLACE:
         while (table_names != NULL) {
