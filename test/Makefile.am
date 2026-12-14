@@ -28,7 +28,8 @@ dist_noinst_DATA = neighbour_failure_runtime_test.sh
 check_LTLIBRARIES = libfail_neighbour_alloc.la
 libfail_neighbour_alloc_la_SOURCES = fail_neighbour_alloc.c
 libfail_neighbour_alloc_la_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/libnl3
-libfail_neighbour_alloc_la_LDFLAGS = -module -avoid-version -ldl
+libfail_neighbour_alloc_la_LDFLAGS = -module -avoid-version -ldl \
+    -rpath $(abs_builddir)
 
 libnet_gtest_bin_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/gtest \
                             -I${top_srcdir}/gtest/include \
