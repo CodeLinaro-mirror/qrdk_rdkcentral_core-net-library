@@ -193,7 +193,16 @@ static int execute_program(char *output, size_t output_size,
 /*C001*/
 static int cli_ifname_valid(const char *name)
 {
-    return cnl_ifname_valid(name) && name[0] != '-';
+    size_t i;
+
+    if (!cnl_ifname_valid(name) || name[0] == '-')
+        return 0;
+    for (i = 0; name[i] != '\0'; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (!isalnum(c) && c != '_' && c != '-' && c != '.' && c != ':')
+            return 0;
+    }
+    return 1;
 }
 
 static int text_has_token(const char *text, const char *token)
