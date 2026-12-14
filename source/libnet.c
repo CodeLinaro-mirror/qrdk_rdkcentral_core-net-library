@@ -755,7 +755,8 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
                 char *newline = strchr(raw_mac, '\n');
                 if (newline != NULL)
                         *newline = '\0';
-                if (strlen(raw_mac) != 17) {
+                size_t raw_length = strlen(raw_mac);
+                if (raw_length == 0 || raw_length >= size) {
                         CNL_LOG_ERROR("Invalid MAC address read from %s\n", file_name);
                         return CNL_STATUS_FAILURE;
                 }

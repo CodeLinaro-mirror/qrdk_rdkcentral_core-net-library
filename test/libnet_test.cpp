@@ -17,6 +17,8 @@
 */
 #include <iostream>
 #include <string>
+#include <cstdlib>
+#include <unistd.h>
 
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -727,16 +729,32 @@ TEST(FileReadRegressionTest, PreservesByteCountedReads)
 {
     const char contents[] = {'a', '\n', 'b', 'c'};
     char output[4] = {0};
-    FILE *file = fopen(testNS::tmpFile.c_str(), "wb");
+    char path[] = "/tmp/libnet-file-read-XXXXXX";
+    int fd = mkstemp(path);
 
-    ASSERT_NE(nullptr, file);
-    ASSERT_EQ(sizeof(contents), fwrite(contents, 1, sizeof(contents), file));
-    ASSERT_EQ(0, fclose(file));
+    if (fd < 0) {
+        ADD_FAILURE() << "mkstemp failed";
+        return;
+    }
+    FILE *file = fdopen(fd, "wb");
+    if (file == nullptr) {
+        close(fd);
+        unlink(path);
+        ADD_FAILURE() << "fdopen failed";
+        return;
+    }
+    bool write_ok = fwrite(contents, 1, sizeof(contents), file) == sizeof(contents);
+    bool close_ok = fclose(file) == 0;
 
-    EXPECT_EQ(CNL_STATUS_SUCCESS,
-              file_read(testNS::tmpFile.c_str(), output, sizeof(output)));
+    libnet_status result = write_ok && close_ok ?
+            file_read(path, output, sizeof(output)) : CNL_STATUS_FAILURE;
+    int unlink_result = unlink(path);
+
+    EXPECT_TRUE(write_ok);
+    EXPECT_TRUE(close_ok);
+    EXPECT_EQ(CNL_STATUS_SUCCESS, result);
     EXPECT_EQ(0, memcmp(contents, output, sizeof(contents)));
-    EXPECT_EQ(0, remove(testNS::tmpFile.c_str()));
+    EXPECT_EQ(0, unlink_result);
 }
 
 TEST_F(InterfaceTestSuite, InterfaceSetMac)
