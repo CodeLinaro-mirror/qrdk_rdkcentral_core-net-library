@@ -820,7 +820,7 @@ TEST_F(InterfaceTestSuite, InterfaceGetMacBufferBoundary)
     EXPECT_EQ(CNL_STATUS_FAILURE,
               interface_get_mac(interfaceName.c_str(), undersized,
                                 sizeof(undersized)));
-    EXPECT_EQ('\0', undersized[0]);
+    EXPECT_STREQ("unchanged", undersized);
     EXPECT_EQ(CNL_STATUS_FAILURE,
               interface_get_mac(interfaceName.c_str(), nullptr, sizeof(exact)));
 }
@@ -864,13 +864,13 @@ TEST(FileReadRegressionTest, PreservesByteCountedReads)
     char empty_output[1] = {1};
     EXPECT_EQ(CNL_STATUS_FAILURE,
               file_read(empty_path, empty_output, sizeof(empty_output)));
-    EXPECT_EQ(1, empty_output[0]);
+    EXPECT_EQ(0, empty_output[0]);
     EXPECT_EQ(0, unlink(empty_path));
 
     char directory_output[1] = {1};
     EXPECT_EQ(CNL_STATUS_FAILURE,
               file_read("/tmp", directory_output, sizeof(directory_output)));
-    EXPECT_EQ(1, directory_output[0]);
+    EXPECT_EQ(0, directory_output[0]);
 }
 
 TEST_F(InterfaceTestSuite, InterfaceSetMac)

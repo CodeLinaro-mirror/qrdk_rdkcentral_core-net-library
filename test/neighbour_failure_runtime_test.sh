@@ -18,9 +18,13 @@ unshare -m -n /bin/sh -eu -c '
 
     for fault in neigh_cache neigh_object link_cache local_copy mac_copy \
                  ifname_copy second_entry_copy; do
-        if CNL_NEIGHBOUR_FAULT=$fault LD_PRELOAD=$2 "$1" neighbour_get_list \
-                >/rdklogs/neighbour-fault.out 2>&1; then
-            echo "FAIL: neighbour_get_list accepted $fault" >&2
+        set +e
+        CNL_NEIGHBOUR_FAULT=$fault LD_PRELOAD=$2 "$1" neighbour_get_list \
+                >/rdklogs/neighbour-fault.out 2>&1
+        status=$?
+        set -e
+        if [ "$status" -ne 255 ]; then
+            echo "FAIL: neighbour_get_list returned $status for $fault" >&2
             cat /rdklogs/neighbour-fault.out >&2
             exit 1
         fi
