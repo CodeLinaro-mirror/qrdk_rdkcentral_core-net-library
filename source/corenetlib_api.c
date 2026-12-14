@@ -583,12 +583,14 @@ static int execute_program_capture(char **capture, const char *program, ...)
     const char *program_path;
     const char *arg;
     va_list args;
-    FILE *stream;
-    long length;
-    size_t read_count;
+    int pipes[2];
     int argc = 0;
+    int read_failed = 0;
     int status;
     pid_t pid;
+    size_t capacity = 0;
+    size_t used = 0;
+    ssize_t count;
 
     if (capture == NULL)
         return -1;
@@ -615,53 +617,86 @@ static int execute_program_capture(char **capture, const char *program, ...)
     va_end(args);
     argv[argc] = NULL;
 
-    stream = tmpfile();
-    if (stream == NULL)
+    if (pipe(pipes) != 0)
         return -1;
 
     pid = fork();
     if (pid < 0) {
-        fclose(stream);
+        close(pipes[0]);
+        close(pipes[1]);
         return -1;
     }
     if (pid == 0) {
         int devnull = open("/dev/null", O_RDWR);
-        int stream_fd = fileno(stream);
 
         if (devnull >= 0) {
             dup2(devnull, STDIN_FILENO);
             dup2(devnull, STDERR_FILENO);
             close(devnull);
         }
-        dup2(stream_fd, STDOUT_FILENO);
+        close(pipes[0]);
+        dup2(pipes[1], STDOUT_FILENO);
+        close(pipes[1]);
         execve(program_path, argv, clean_env);
         _exit(127);
     }
 
-    if (waitpid(pid, &status, 0) < 0 || !WIFEXITED(status) ||
-        WEXITSTATUS(status) != 0)
-        goto fail;
-    if (fseek(stream, 0, SEEK_END) != 0 ||
-        (length = ftell(stream)) < 0)
-        goto fail;
-    if (rewind(stream), ferror(stream))
-        goto fail;
+    close(pipes[1]);
+    for (;;) {
+        char buffer[1024];
+        char *expanded;
+        size_t required;
+        size_t new_capacity;
 
-    *capture = calloc((size_t)length + 1, 1);
-    if (*capture == NULL)
-        goto fail;
-    read_count = fread(*capture, 1, (size_t)length, stream);
-    if (read_count != (size_t)length || ferror(stream)) {
+        count = read(pipes[0], buffer, sizeof(buffer));
+        if (count < 0) {
+            if (errno == EINTR)
+                continue;
+            read_failed = 1;
+            break;
+        }
+        if (count == 0)
+            break;
+        if ((size_t)count > SIZE_MAX - used - 1) {
+            read_failed = 1;
+            break;
+        }
+        required = used + (size_t)count + 1;
+        if (required > capacity) {
+            new_capacity = capacity == 0 ? 4096 : capacity;
+            while (new_capacity < required) {
+                if (new_capacity > SIZE_MAX / 2) {
+                    new_capacity = required;
+                    break;
+                }
+                new_capacity *= 2;
+            }
+            expanded = realloc(*capture, new_capacity);
+            if (expanded == NULL) {
+                read_failed = 1;
+                break;
+            }
+            *capture = expanded;
+            capacity = new_capacity;
+        }
+        memcpy(*capture + used, buffer, (size_t)count);
+        used += (size_t)count;
+        (*capture)[used] = '\0';
+    }
+    close(pipes[0]);
+
+    if (waitpid(pid, &status, 0) < 0 || !WIFEXITED(status) ||
+        WEXITSTATUS(status) != 0 || read_failed) {
         free(*capture);
         *capture = NULL;
-        goto fail;
+        return -1;
     }
-    fclose(stream);
+    if (*capture == NULL) {
+        *capture = calloc(1, 1);
+        if (*capture == NULL)
+            return -1;
+    }
     return 0;
-
-fail:
-    fclose(stream);
-    return -1;
 }
 
 /*C001*/
@@ -1637,6 +1672,8 @@ int handle_addr_add(int argc, char *argv[]) {
         } else if (strcmp(token, "preferred_lft") == 0 && (token = strtok(NULL, " "))) {
             strncpy(preferred_lft, token, sizeof(preferred_lft) - 1);
             has_preferred_lft = 1;
+        } else if (strcmp(token, "broadcast") == 0) {
+            token = strtok(NULL, " ");
         } else if (ip_with_mask[0] == '\0') {
             normalize_address_token(token, ip_with_mask,
                                     sizeof(ip_with_mask));
@@ -1652,8 +1689,10 @@ int handle_addr_add(int argc, char *argv[]) {
 
     char *output = NULL;
     const char *family_flag = strchr(ip_with_mask, ':') != NULL ? "-6" : "-4";
-    if (execute_program_capture(&output, "ip", family_flag, "address", "show",
-                                "dev", if_name, "to", ip_with_mask, NULL) != 0 ||
+    int query_result = execute_program_capture(
+        &output, "ip", family_flag, "address", "show", "dev", if_name, "to",
+        ip_with_mask, NULL);
+    if (query_result != 0 || output == NULL ||
         !text_has_token(output, ip_with_mask)) {
         free(output);
         printf("FAIL: Validation failed for address: %s\n", args);
@@ -1757,7 +1796,7 @@ int handle_addr_delete(int argc, char *argv[]) {
     int present = execute_program_capture(&output, "ip", family_flag, "address",
                                           "show", "dev", if_name, "to",
                                           ip_with_mask, NULL);
-    if (present != 0) {
+    if (present != 0 || output == NULL) {
         free(output);
         printf("FAIL: Unable to verify address after deletion: %s\n", args);
         return -1;
@@ -1834,7 +1873,7 @@ int handle_rule_add(int argc, char *argv[]) {
     else
         command_result = execute_program_capture(&output, "ip", "rule", "show",
                                                  NULL);
-    if (command_result != 0) {
+    if (command_result != 0 || output == NULL) {
         free(output);
         printf("FAIL: Could not fetch rule table.\n");
         return -1;
@@ -1913,7 +1952,7 @@ int handle_rule_delete(int argc, char *argv[]) {
     else
         command_result = execute_program_capture(&output, "ip", "rule", "show",
                                                  NULL);
-    if (command_result != 0) {
+    if (command_result != 0 || output == NULL) {
         free(output);
         printf("FAIL: Could not fetch rule table.\n");
         return -1;
