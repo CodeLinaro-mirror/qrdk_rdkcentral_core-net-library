@@ -735,6 +735,7 @@ TEST_F(InterfaceTestSuite, InterfaceGetMacFail)
     ASSERT_NE(0, interface_get_mac(interfaceName.c_str(), mac, sz));
 }
 
+/*H007*/
 TEST(FileReadRegressionTest, PreservesByteCountedReads)
 {
     const char contents[] = {'a', '\n', 'b', 'c'};

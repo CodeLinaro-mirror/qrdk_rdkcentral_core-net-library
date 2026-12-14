@@ -38,6 +38,7 @@ struct neighbour_cb_data {
         struct neighbour_info *neigh_info;
         struct nl_sock *sock;
         int af_filter;                     // Address family filter: 0 for no filter, or AF_INET/AF_INET6.
+        /*H006*/
         int failed;
     };
 
@@ -740,6 +741,7 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
         if (mac == NULL || size < 18)
                 return CNL_STATUS_FAILURE;
         char file_name[64] = {0};
+        /*H007*/
         char raw_mac[64] = {0};
         libnet_status err = CNL_STATUS_FAILURE;
         errno_t rc;
