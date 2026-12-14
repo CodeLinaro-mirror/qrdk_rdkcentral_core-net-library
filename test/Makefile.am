@@ -24,6 +24,7 @@ ACLOCAL_AMFLAGS = -I m4
 bin_PROGRAMS = libnet_gtest.bin
 
 libnet_gtest_bin_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/gtest \
+                            -I${PKG_CONFIG_SYSROOT_DIR}/usr/include/libnl3/ \
                             -I${top_srcdir}/gtest/include \
                             -I${top_srcdir}/source \
                             -I${top_srcdir}/source/include \
