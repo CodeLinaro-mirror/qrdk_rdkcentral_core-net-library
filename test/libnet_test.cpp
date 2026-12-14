@@ -138,6 +138,9 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
     EXPECT_LT(cnl_config_format(output, sizeof(output),
                                 "default dev lo%c metric %u", '\0', 10U), 0);
     EXPECT_STREQ("", output);
+    EXPECT_LT(cnl_config_format(output, sizeof(output),
+                                "default dev lo%c metric %u", 256, 10U), 0);
+    EXPECT_STREQ("", output);
 }
 
 /*H001*/

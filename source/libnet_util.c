@@ -175,10 +175,12 @@ static int config_fields_valid(const char *format, va_list args)
                 } else if (*p == 'c') {
                         char encoded[2];
                         int character = va_arg(args, int);
+                        unsigned char encoded_character =
+                                (unsigned char)character;
 
-                        if (length != 0 || character == 0)
+                        if (length != 0 || encoded_character == 0)
                                 return 0;
-                        encoded[0] = (char)(unsigned char)character;
+                        encoded[0] = (char)encoded_character;
                         encoded[1] = '\0';
                         if (!config_string_valid(format, percent, encoded, -1))
                                 return 0;
