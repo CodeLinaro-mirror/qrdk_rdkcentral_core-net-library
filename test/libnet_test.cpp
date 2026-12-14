@@ -446,10 +446,9 @@ public:
         }
     }
 
-    const std::string &add(const std::string &link)
+    void track(const std::string &link)
     {
         links_.push_back(link);
-        return links_.back();
     }
 
 private:
@@ -463,12 +462,10 @@ TEST_F(BridgeTestSuite, BridgeGetInfoSlaveCapacity)
     const std::string bridgeName = testNS::testBridgeName;
     BridgeLinkCleanup cleanup(bridgeName);
 
-    for (int i = 0; i < MAX_SLAVE_COUNT + 1; i++)
-        cleanup.add("brsl" + std::to_string(i));
-
     for (int i = 0; i < MAX_SLAVE_COUNT; i++) {
         const std::string link = "brsl" + std::to_string(i);
         ASSERT_TRUE(createInterfaceSystemCommand(link, "dummy"));
+        cleanup.track(link);
         ASSERT_TRUE(interfaceAddToBridgeSystemCommand(link, bridgeName));
     }
 
@@ -481,6 +478,7 @@ TEST_F(BridgeTestSuite, BridgeGetInfoSlaveCapacity)
     const std::string extraLink =
         "brsl" + std::to_string(MAX_SLAVE_COUNT);
     ASSERT_TRUE(createInterfaceSystemCommand(extraLink, "dummy"));
+    cleanup.track(extraLink);
     ASSERT_TRUE(interfaceAddToBridgeSystemCommand(extraLink, bridgeName));
     ASSERT_EQ(CNL_STATUS_FAILURE,
               bridge_get_info(const_cast<char *>(bridgeName.c_str()), &info));
