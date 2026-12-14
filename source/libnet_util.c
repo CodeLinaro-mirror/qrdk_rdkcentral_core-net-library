@@ -84,11 +84,11 @@ static int table_names_file_changed(void)
 /*H004*/
 static void load_table_names(void)
 {
+        remember_table_names_metadata();
         table_names_status =
                 rtnl_route_read_table_names("/etc/iproute2/rt_tables");
         if (table_names_status < 0)
                 CNL_LOG_ERROR("Failed to read /etc/iproute2/rt_tables\n");
-        remember_table_names_metadata();
 }
 
 /*H004*/
