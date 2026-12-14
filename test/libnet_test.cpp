@@ -139,7 +139,8 @@ TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)
 {
     char output[IP_ARG_SIZE] = "unchanged";
 
-    EXPECT_LT(cnl_config_format(output, sizeof(output), "dev %s", "lo;true"), 0);
+    EXPECT_LT(cnl_config_format(output, sizeof(output), "via %s",
+                                "192.0.2.1;true"), 0);
     EXPECT_STREQ("", output);
 }
 
