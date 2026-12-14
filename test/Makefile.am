@@ -32,6 +32,7 @@ libfail_neighbour_alloc_la_LDFLAGS = -module -avoid-version -ldl \
     -rpath $(abs_builddir)
 
 libnet_gtest_bin_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/gtest \
+                            -I${PKG_CONFIG_SYSROOT_DIR}/usr/include/libnl3/ \
                             -I${top_srcdir}/gtest/include \
                             -I${top_srcdir}/source \
                             -I${top_srcdir}/source/include \

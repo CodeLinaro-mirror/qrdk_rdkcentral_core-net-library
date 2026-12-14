@@ -34,7 +34,9 @@
 #define TAP_INTERFACE "tap0"
 
 extern "C" {
+    #include <netlink/route/route.h>
     #include "libnet.h"
+    #include "libnet_util.h"
     #include "safec_lib_common.h"
 }
 
@@ -165,6 +167,36 @@ TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)
     EXPECT_LT(cnl_config_format(output, sizeof(output), "via %s",
                                 "192.0.2.1;true"), 0);
     EXPECT_STREQ("", output);
+}
+
+/*H001*/
+TEST(RouteNumericParsingRegressionTest, EnforcesCompleteRangeValidFields)
+{
+    struct rtnl_route *route = libnet_route_alloc();
+
+    ASSERT_NE(nullptr, route);
+
+    EXPECT_EQ(0, libnet_route_parse_prio(route, "0"));
+    EXPECT_EQ(0, libnet_route_parse_prio(route, "0xffffffff"));
+    EXPECT_NE(0, libnet_route_parse_prio(route, "4294967296"));
+    EXPECT_NE(0, libnet_route_parse_prio(route, "-1"));
+    EXPECT_NE(0, libnet_route_parse_prio(route, "10junk"));
+
+    EXPECT_EQ(0, libnet_route_parse_protocol(route, "0"));
+    EXPECT_EQ(0, libnet_route_parse_protocol(route, "255"));
+    EXPECT_EQ(0, libnet_route_parse_protocol(route, "kernel"));
+    EXPECT_NE(0, libnet_route_parse_protocol(route, "256"));
+    EXPECT_NE(0, libnet_route_parse_protocol(route, "-1"));
+    EXPECT_NE(0, libnet_route_parse_protocol(route, "10junk"));
+
+    EXPECT_EQ(0, libnet_route_parse_table(route, "0"));
+    EXPECT_EQ(0, libnet_route_parse_table(route, "0xffffffff"));
+    EXPECT_EQ(0, libnet_route_parse_table(route, "main"));
+    EXPECT_NE(0, libnet_route_parse_table(route, "4294967296"));
+    EXPECT_NE(0, libnet_route_parse_table(route, "-1"));
+    EXPECT_NE(0, libnet_route_parse_table(route, "missing"));
+
+    rtnl_route_put(route);
 }
 
 /*C001*/
