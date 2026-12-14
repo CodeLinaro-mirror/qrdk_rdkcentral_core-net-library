@@ -411,10 +411,11 @@ static int config_fields_valid(const char *format, va_list args)
                                 return 0;
                 } else if (*p == 'c') {
                         char encoded[2];
+                        int character = va_arg(args, int);
 
-                        if (length != 0)
+                        if (length != 0 || character == 0)
                                 return 0;
-                        encoded[0] = (char)(unsigned char)va_arg(args, int);
+                        encoded[0] = (char)(unsigned char)character;
                         encoded[1] = '\0';
                         if (!config_string_valid(format, percent, encoded, -1))
                                 return 0;
