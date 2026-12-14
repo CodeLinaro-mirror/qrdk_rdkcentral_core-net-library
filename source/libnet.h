@@ -43,8 +43,12 @@ typedef enum {
         CNL_STATUS_FAILURE = -1
 } libnet_status;
 
+/*C001*/
 int cnl_ifname_valid(const char *name);
+/*C001*/
+/*H001*/
 int cnl_config_token_valid(const char *token);
+/*H001*/
 int cnl_config_format(char *output, size_t output_size, const char *format, ...)
         __attribute__((format(printf, 3, 4)));
 
@@ -339,6 +343,7 @@ libnet_status interface_get_stats(cnl_ifstats_mask ifstats_mask, const char* if_
  */
 libnet_status addr_add(char *args);
 
+/*H001*/
 #define addr_add_va_arg(FMT, ...) ({                                   \
                         int _ret = CNL_STATUS_FAILURE;                 \
                         char _buf[IP_ARG_SIZE];                        \
@@ -358,6 +363,7 @@ libnet_status addr_add(char *args);
  */
 libnet_status addr_delete(char *args);
 
+/*H001*/
 #define addr_delete_va_arg(FMT, ...) ({                                \
                         int _ret = CNL_STATUS_FAILURE;                 \
                         char _buf[IP_ARG_SIZE];                        \
@@ -385,6 +391,7 @@ libnet_status addr_derive_broadcast(char *ip, unsigned int prefix_len, char *bca
  */
 libnet_status route_add(char *args);
 
+/*H001*/
 #define route_add_va_arg(FMT, ...) ({                                  \
                         int _ret = CNL_STATUS_FAILURE;                 \
                         char _buf[IP_ARG_SIZE];                        \
@@ -401,6 +408,7 @@ libnet_status route_add(char *args);
  */
 libnet_status route_delete(char *args);
 
+/*H001*/
 #define route_delete_va_arg(FMT, ...) ({                               \
                         int _ret = CNL_STATUS_FAILURE;                 \
                         char _buf[IP_ARG_SIZE];                        \
@@ -417,6 +425,7 @@ libnet_status route_delete(char *args);
  */
 libnet_status rule_add(char *arg);
 
+/*H001*/
 #define rule_add_va_arg(FMT, ...) ({                                   \
                         int _ret = CNL_STATUS_FAILURE;                 \
                         char _buf[IP_ARG_SIZE];                        \
@@ -433,6 +442,7 @@ libnet_status rule_add(char *arg);
  */
 libnet_status rule_delete(char *arg);
 
+/*H001*/
 #define rule_delete_va_arg(FMT, ...) ({                                \
                         int _ret = CNL_STATUS_FAILURE;                 \
                         char _buf[IP_ARG_SIZE];                        \

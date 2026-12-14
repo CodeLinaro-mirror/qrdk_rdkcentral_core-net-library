@@ -87,6 +87,7 @@ libnet_status file_write(const char *file_name ,const char *buf, size_t count)
  *
  * Read from file to buffer
  */
+/*H007*/
 libnet_status file_read(const char *file_name, char *buf, size_t count)
 {
         FILE *fp;
@@ -132,6 +133,7 @@ libnet_status file_read(const char *file_name, char *buf, size_t count)
  *
  * Add vlan interface
  */
+/*C001*/
 libnet_status vlan_create(const char *if_name, int vid)
 {
         if (!cnl_ifname_valid(if_name) || vid < 0 || vid > 4094)
@@ -211,6 +213,7 @@ FREE_SOCKET:
  *
  * Remove vlan interface
  */
+/*C001*/
 libnet_status vlan_delete(const char *vlan_name)
 {
         if (!cnl_ifname_valid(vlan_name))
@@ -257,6 +260,7 @@ FREE_SOCKET:
  *
  * Add bridge interface
  */
+/*C001*/
 libnet_status bridge_create(const char* bridge_name)
 {
         if (!cnl_ifname_valid(bridge_name))
@@ -309,6 +313,7 @@ FREE_SOCKET:
  *
  * Remove bridge interface
  */
+/*C001*/
 libnet_status bridge_delete(const char* bridge_name)
 {
         if (!cnl_ifname_valid(bridge_name))
@@ -356,6 +361,7 @@ FREE_SOCKET:
  *
  * Add interface to bridge
  */
+/*C001*/
 libnet_status interface_add_to_bridge(const char* bridge_name, const char* if_name)
 {
         if (!cnl_ifname_valid(bridge_name) || !cnl_ifname_valid(if_name))
@@ -421,6 +427,7 @@ FREE_SOCKET:
  *
  * Remove interface from bridge
  */
+/*C001*/
 libnet_status interface_remove_from_bridge (const char *if_name)
 {
         if (!cnl_ifname_valid(if_name))
@@ -478,6 +485,7 @@ FREE_SOCKET:
  *
  * Enable/Disable spanning tree protocol for bridge interface
  */
+/*C001*/
 libnet_status bridge_set_stp(const char *bridge_name, char *val)
 {
         if (!cnl_ifname_valid(bridge_name))
@@ -542,6 +550,7 @@ libnet_status bridge_set_stp(const char *bridge_name, char *val)
  *
  * Set interface state as UP
  */
+/*C001*/
 libnet_status interface_up(char *if_name)
 {
         if (!cnl_ifname_valid(if_name))
@@ -612,6 +621,7 @@ FREE_SOCKET:
  *
  * Set interface state as DOWN
  */
+/*C001*/
 libnet_status interface_down(char *if_name)
 {
         if (!cnl_ifname_valid(if_name))
@@ -679,6 +689,7 @@ FREE_SOCKET:
  *
  * Check the interface existence
  */
+/*C001*/
 int interface_exist(const char *if_name)
 {
         if (!cnl_ifname_valid(if_name))
@@ -704,6 +715,7 @@ int interface_exist(const char *if_name)
  *
  * Set mtu fo an interface
  */
+/*C001*/
 libnet_status interface_set_mtu(const char *if_name, char *val)
 {
         if (!cnl_ifname_valid(if_name) || !cnl_config_token_valid(val))
@@ -728,6 +740,8 @@ libnet_status interface_set_mtu(const char *if_name, char *val)
  *
  * Get mac address of an interface
  */
+/*C001*/
+/*H007*/
 libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
 {
         if (!cnl_ifname_valid(if_name))
@@ -760,6 +774,7 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
  *
  * Set mac address of an interface
  */
+/*C001*/
 libnet_status interface_set_mac(const char *if_name, char *mac)
 {
         if (!cnl_ifname_valid(if_name))
@@ -810,6 +825,7 @@ libnet_status interface_set_mac(const char *if_name, char *mac)
  *
  * Get the ip address of an interface
  */
+/*H008*/
 libnet_status interface_get_ip_r(const char *if_name, char *buf, size_t size)
 {
         if (buf == NULL || size == 0) {
@@ -846,6 +862,8 @@ libnet_status interface_get_ip_r(const char *if_name, char *buf, size_t size)
         return CNL_STATUS_SUCCESS;
 }
 
+/*C001*/
+/*H008*/
 char* interface_get_ip(const char* if_name)
 {
         static __thread char address[INET_ADDRSTRLEN];
@@ -862,6 +880,7 @@ char* interface_get_ip(const char* if_name)
  * @netmask: netmask
  * Set the netmask address of an interface
  */
+/*C001*/
 libnet_status interface_set_netmask(const char* if_name, const char *netmask)
 {
         if (!cnl_ifname_valid(if_name))
@@ -1162,6 +1181,7 @@ FREE_SOCKET:
  * @param args Routing configuration [default, device, table, via].
  * @return libnet_status Status of the operation.
  */
+/*C003*/
 static int append_route_field(char *destination, size_t destination_size,
                               const char *prefix, const char *value)
 {
@@ -1181,6 +1201,8 @@ static int append_route_field(char *destination, size_t destination_size,
         return 0;
 }
 
+/*C003*/
+/*H003*/
 libnet_status route_add(char *args)
 {
         struct nl_sock *sock;
@@ -1376,6 +1398,8 @@ static void route_delete_cb(struct nl_object *obj, void *arg)
  * @param args Routing configuration [default, device, table, via].
  * @return libnet_status Status of the operation.
  */
+/*C003*/
+/*H003*/
 libnet_status route_delete(char *args)
 {
         CNL_LOG_INFO("Entering with args: '%s'\n", args);
@@ -1980,6 +2004,7 @@ FREE_SOCKET:
  *
  * Delete an interface
  */
+/*C001*/
 libnet_status interface_delete(char *name)
 {
         if (!cnl_ifname_valid(name))
@@ -2025,6 +2050,7 @@ FREE_SOCKET:
  *
  * Set interface flags
  */
+/*C001*/
 libnet_status interface_set_flags(char *if_name, unsigned int flags)
 {
         if (!cnl_ifname_valid(if_name))
@@ -2090,6 +2116,7 @@ FREE_SOCKET:
  * This operation is not recommended if the device is running or
  * has some addresses already configured.
  */
+/*C001*/
 libnet_status interface_rename(char *if_name, char *new_name)
 {
         if (!cnl_ifname_valid(if_name) || !cnl_ifname_valid(new_name))
@@ -2151,6 +2178,7 @@ FREE_SOCKET:
  *
  * Delete an entry in neighbour table
  */
+/*C001*/
 libnet_status neighbour_delete(char *dev, char *ip)
 {
         if (!cnl_ifname_valid(dev))
@@ -2210,6 +2238,7 @@ FREE_SOCKET:
         return err;
 }
 
+/*H005*/
 static void bridge_get_slave_name_cb(struct nl_object *match, void *arg)
 {
         uint32_t ifindex;
@@ -2252,6 +2281,8 @@ static void bridge_get_slave_name_cb(struct nl_object *match, void *arg)
  * @bridge: bridge structure to fill
  * Get bridge details
  */
+/*C001*/
+/*H005*/
 libnet_status bridge_get_info(char *bridge_name, struct bridge_info *bridge)
 {
         if (!cnl_ifname_valid(bridge_name))
@@ -2322,6 +2353,7 @@ FREE_SOCKET:
  * @bridge: bridge_info memory to free
  * Free bridge_info members
  */
+/*H005*/
 void bridge_free_info(struct bridge_info *bridge)
 {
         while (0 != bridge->slave_count) {
@@ -2352,6 +2384,7 @@ struct neighbour_info* init_neighbour_info(void) {
         return nei_info;
     }
 
+/*H006*/
 static void neighbour_get_cb(struct nl_object *match, void *arg)
 {
         struct neighbour_cb_data *cb_data = arg;
@@ -2456,6 +2489,8 @@ static void neighbour_get_cb(struct nl_object *match, void *arg)
  * @af_filter: Pass 0 for the af_filter if no IP family filtering is desired. AF_INET- IPv4, AF_INET6 - IPv6
  * Get bridge details
  */
+/*C001*/
+/*H006*/
 libnet_status neighbour_get_list(struct neighbour_info *arr, char *mac, char *if_name, int af_filter)
 {
         if (arr == NULL ||
@@ -2561,6 +2596,7 @@ void neighbour_free_neigh(struct neighbour_info *neigh_info)
  *
  * Added for getting interface statistics
  */
+/*C001*/
 libnet_status interface_get_stats(cnl_ifstats_mask ifstats_mask, const char* if_name, cnl_iface_stats *stats)
 {
         if (!cnl_ifname_valid(if_name))
@@ -2644,6 +2680,7 @@ FREE_SOCKET:
  * Returns:
  * CNL_STATUS_SUCCESS on success, or CNL_STATUS_FAILURE on error.
  */
+/*C001*/
 libnet_status interface_status(char *if_name, int *status)
 {
     if (!cnl_ifname_valid(if_name))
@@ -2727,6 +2764,7 @@ void store_global_ipv6_address(struct nl_object *obj, void *arg) {
  * Returns:
  * CNL_STATUS_SUCCESS on success, or CNL_STATUS_FAILURE on error or if no global IPv6 address is found.
  */
+/*C001*/
 libnet_status get_ipv6_address(char *if_name, char *ipv6_addr, size_t addr_len) {
     if (!cnl_ifname_valid(if_name))
                     return CNL_STATUS_FAILURE;

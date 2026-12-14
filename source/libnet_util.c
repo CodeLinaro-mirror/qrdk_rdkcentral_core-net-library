@@ -75,6 +75,7 @@ int libnet_route_table_id(const char *name)
         return table_id;
 }
 
+/*H001*/
 static int parse_unsigned_field(const char *input, unsigned long maximum,
                                 unsigned long *value)
 {
@@ -91,6 +92,7 @@ static int parse_unsigned_field(const char *input, unsigned long maximum,
         return 0;
 }
 
+/*C001*/
 int cnl_ifname_valid(const char *name)
 {
         size_t i;
@@ -112,6 +114,8 @@ int cnl_ifname_valid(const char *name)
         return 1;
 }
 
+/*C001*/
+/*H001*/
 int cnl_config_token_valid(const char *token)
 {
         size_t i;
@@ -150,6 +154,7 @@ static int config_fields_valid(const char *format, va_list args)
         return 1;
 }
 
+/*H001*/
 int cnl_config_format(char *output, size_t output_size, const char *format, ...)
 {
         va_list args;
@@ -200,6 +205,7 @@ struct nl_sock *libnet_alloc_socket(void)
         return socket;
 }
 
+/*C001*/
 int libnet_addr_parse(const char *str, int family, struct nl_addr **addr)
 {
         int err = 0;
@@ -548,6 +554,7 @@ FREE_ADDR:
  * name to its RTAX_* kernel constant via an explicit lookup table, convert
  * the value with strtoul, then apply it via rtnl_route_set_metric.
  */
+/*H001*/
 int libnet_route_parse_metric(struct rtnl_route *route, char *options)
 {
         /*
@@ -633,6 +640,7 @@ int libnet_route_parse_metric(struct rtnl_route *route, char *options)
  * new-destination address), then attach the nexthop to rt_route via
  * rtnl_route_add_nexthop.
  */
+/*H001*/
 int libnet_route_parse_nexthop(struct rtnl_route *rt_route, char *subopts,
                                struct nl_cache *link_cache)
 {
@@ -752,6 +760,7 @@ FREE_ADDR:
  * Convert input_str to an unsigned integer with strtoul, then set it as the
  * route priority (metric) via rtnl_route_set_priority.
  */
+/*H001*/
 int libnet_route_parse_prio(struct rtnl_route *route, char *input_str)
 {
         unsigned long numeric_val;
@@ -769,6 +778,7 @@ int libnet_route_parse_prio(struct rtnl_route *route, char *input_str)
  * fails, resolve it by name via rtnl_route_str2proto.  Then set the routing
  * protocol on the route via rtnl_route_set_protocol.
  */
+/*H001*/
 int libnet_route_parse_protocol(struct rtnl_route *route, char *input_str)
 {
         unsigned long numeric_val;
@@ -841,6 +851,7 @@ FREE_ADDR:
  * fails, resolve it by name via rtnl_route_str2table.  Then set the routing
  * table on the route via rtnl_route_set_table.
  */
+/*H001*/
 int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
 {
         unsigned long numeric_val;
