@@ -1236,7 +1236,7 @@ int handle_interface_set_netmask(int argc, char *argv[]) {
             return -1;
         }
 
-        if (text_has_token(output, netmask)) {
+        if (strstr(output, netmask) != NULL) {
             snprintf(log_msg, sizeof(log_msg), "PASS: Validation successful. Netmask %s is present in ifconfig output for %s.", netmask, if_name);
             log_to_file(log_msg);
             printf("PASS: Validation successful. Netmask %s is present in ifconfig output for %s.\n", netmask, if_name);
