@@ -185,6 +185,9 @@ static int config_fields_valid(const char *format, va_list args)
                                 p++;
                                 length = 'H';
                         }
+                } else if (*p == 'L') {
+                        p++;
+                        length = 'D';
                 } else if (*p != '\0' && strchr("jzt", *p) != NULL) {
                         length = *p++;
                 }
@@ -256,6 +259,8 @@ static int config_fields_valid(const char *format, va_list args)
                            *p == 'a' || *p == 'A') {
                         if (length == 0 || length == 'l')
                                 (void)va_arg(args, double);
+                        else if (length == 'D')
+                                (void)va_arg(args, long double);
                         else
                                 return 0;
                 } else {
