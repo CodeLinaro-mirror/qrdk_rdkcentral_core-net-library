@@ -127,6 +127,12 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
     EXPECT_GT(cnl_config_format(output, sizeof(output),
                                 "dev %s 192.0.2.1/24", "eth;0"), 0);
     EXPECT_STREQ("dev eth;0 192.0.2.1/24", output);
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "dev %.4s", "eth0;unused"), 0);
+    EXPECT_STREQ("dev eth0", output);
+    EXPECT_LT(cnl_config_format(output, sizeof(output),
+                                "default dev lo%c metric %u", '\0', 10U), 0);
+    EXPECT_STREQ("", output);
 }
 
 TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)

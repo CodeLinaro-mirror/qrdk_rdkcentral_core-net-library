@@ -313,11 +313,22 @@ static int route_line_matches(const char *line, const char *dest_prefix,
 {
     char first[128] = {0};
     char second[128] = {0};
+    int leading_type = 0;
 
     if (dest_prefix[0]) {
         if (sscanf(line, "%127s %127s", first, second) < 1)
             return 0;
-        if (type[0] && strcmp(first, type) == 0) {
+        leading_type = strcmp(first, "unreachable") == 0 ||
+                       strcmp(first, "prohibit") == 0 ||
+                       strcmp(first, "blackhole") == 0 ||
+                       strcmp(first, "throw") == 0 ||
+                       strcmp(first, "nat") == 0 ||
+                       strcmp(first, "local") == 0 ||
+                       strcmp(first, "broadcast") == 0 ||
+                       strcmp(first, "multicast") == 0;
+        if (leading_type) {
+            if (type[0] && strcmp(first, type) != 0)
+                return 0;
             if (strcmp(second, dest_prefix) != 0)
                 return 0;
         } else if (strcmp(first, dest_prefix) != 0) {
