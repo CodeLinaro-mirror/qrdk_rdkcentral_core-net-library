@@ -4,6 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "libnet.h"
 #include "libnet_util.h"
 
 #define THREAD_COUNT 8
@@ -12,12 +13,26 @@ static pthread_barrier_t barrier;
 
 static void rewrite_names(const char *contents)
 {
-    FILE *file = fopen("/tmp/cnl-iproute2/rt_tables", "w");
+    FILE *file = fopen("/etc/iproute2/rt_tables", "w");
 
     assert(file != NULL);
     assert(fputs(contents, file) >= 0);
     assert(fclose(file) == 0);
     usleep(10000);
+}
+
+static void mark_phase(const char *path)
+{
+    FILE *file = fopen(path, "w");
+
+    assert(file != NULL);
+    assert(fclose(file) == 0);
+}
+
+static void wait_for_phase(const char *path)
+{
+    while (access(path, F_OK) != 0)
+        usleep(10000);
 }
 
 static void *lookup_initial(void *arg)
@@ -35,6 +50,10 @@ static void *lookup_initial(void *arg)
 int main(void)
 {
     pthread_t threads[THREAD_COUNT];
+    char route_args[] =
+        "-4 198.51.100.0/32 type blackhole table HIGH004";
+    char rule_args[] =
+        "-4 from 198.51.100.1/32 table high004 prio 12345";
     int i;
 
     assert(libnet_route_table_id("main") == 254);
@@ -49,6 +68,11 @@ int main(void)
         assert(pthread_join(threads[i], NULL) == 0);
     pthread_barrier_destroy(&barrier);
 
+    assert(route_add(route_args) == CNL_STATUS_SUCCESS);
+    assert(route_delete(route_args) == CNL_STATUS_SUCCESS);
+    assert(rule_add(rule_args) == CNL_STATUS_SUCCESS);
+    assert(rule_delete(rule_args) == CNL_STATUS_SUCCESS);
+
     rewrite_names("200 high004\n101 late004\n254 MAIN\n252 COMPAT\n");
     assert(libnet_route_table_id("high004") == 200);
     assert(libnet_route_table_id("late004") == 101);
@@ -58,5 +82,17 @@ int main(void)
     rewrite_names("254 main\n252 compat\n");
     assert(libnet_route_table_id("high004") == -1);
     assert(libnet_route_table_id("late004") == -1);
+
+    mark_phase("/tmp/cnl-iproute2/mapped-checked");
+    wait_for_phase("/tmp/cnl-iproute2/remove-file");
+    assert(libnet_route_table_id("main") == 254);
+    assert(libnet_route_table_id("160") == 160);
+    assert(libnet_route_table_id("compat") == 252);
+    assert(libnet_route_table_id("high004") == -1);
+    mark_phase("/tmp/cnl-iproute2/missing-checked");
+
+    wait_for_phase("/tmp/cnl-iproute2/recreate-file");
+    assert(libnet_route_table_id("high004") == 200);
+    assert(libnet_route_table_id("late004") == 101);
     return 0;
 }
