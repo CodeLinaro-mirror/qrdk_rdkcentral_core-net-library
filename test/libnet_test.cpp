@@ -18,6 +18,8 @@
 #include <iostream>
 #include <string>
 #include <cstdlib>
+#include <atomic>
+#include <thread>
 #include <unistd.h>
 #include <arpa/inet.h>
 
@@ -933,6 +935,34 @@ TEST_F(InterfaceTestSuite, InterfaceGetIpR)
     EXPECT_EQ(CNL_STATUS_FAILURE,
               interface_get_ip_r("invalid0", missing, sizeof(missing)));
     EXPECT_STREQ("", missing);
+}
+
+TEST_F(InterfaceTestSuite, InterfaceGetIpLegacyStorageIsThreadLocal)
+{
+    std::atomic<int> phase{0};
+    std::string retained;
+    std::string afterOtherThread;
+
+    std::thread first([&]() {
+        char *address = interface_get_ip(testNS::ephimeralInterfaceName.c_str());
+        retained = address == NULL ? "" : address;
+        phase.store(1, std::memory_order_release);
+        while (phase.load(std::memory_order_acquire) < 2) {
+        }
+        afterOtherThread = address == NULL ? "" : address;
+    });
+
+    while (phase.load(std::memory_order_acquire) == 0) {
+    }
+    char *loopback = interface_get_ip("lo");
+    const std::string other = loopback == NULL ? "" : loopback;
+    phase.store(2, std::memory_order_release);
+    first.join();
+
+    EXPECT_FALSE(retained.empty());
+    EXPECT_EQ("127.0.0.1", other);
+    EXPECT_EQ(retained, afterOtherThread);
+    EXPECT_NE(retained, other);
 }
 
 TEST_F(InterfaceTestSuite, InterfaceSetIp)
