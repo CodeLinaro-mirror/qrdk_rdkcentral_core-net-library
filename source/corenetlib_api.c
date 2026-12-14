@@ -187,6 +187,230 @@ int validate_ip_address(const char *ip) {
     return 0; // Invalid IP address
 }
 
+/*C001*/
+static int cli_ifname_valid(const char *name)
+{
+    size_t i;
+    size_t length;
+
+    if (name == NULL)
+        return 0;
+    length = strlen(name);
+    if (length == 0 || length >= IFNAMSIZ ||
+        strstr(name, "..") != NULL ||
+        !isalnum((unsigned char)name[0]))
+        return 0;
+    for (i = 1; i < length; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (!isalnum(c) && c != '_' && c != '-' && c != '.' && c != ':')
+            return 0;
+    }
+    return 1;
+}
+
+static int text_has_token(const char *text, const char *token)
+{
+    const char *match = text;
+    size_t length = strlen(token);
+
+    if (token[0] == '\0')
+        return 1;
+    while ((match = strstr(match, token)) != NULL) {
+        const char before = match == text ? '\0' : match[-1];
+        const char after = match[length];
+
+        if ((match == text || isspace((unsigned char)before)) &&
+            (after == '\0' || isspace((unsigned char)after)))
+            return 1;
+        match++;
+    }
+    return 0;
+}
+
+static int text_has_address(const char *text, const char *address)
+{
+    const char *match = text;
+    size_t length = strlen(address);
+
+    if (address[0] == '\0')
+        return 1;
+    while ((match = strstr(match, address)) != NULL) {
+        const char before = match == text ? '\0' : match[-1];
+        const char after = match[length];
+
+        if ((match == text || isspace((unsigned char)before)) &&
+            (after == '\0' || isspace((unsigned char)after) || after == '/'))
+            return 1;
+        match++;
+    }
+    return 0;
+}
+
+static int line_has_pair(const char *line, const char *name,
+                         const char *value)
+{
+    char expected[256];
+    int written;
+    const char *match = line;
+    size_t length;
+
+    if (value[0] == '\0')
+        return 1;
+    written = snprintf(expected, sizeof(expected), "%s %s", name, value);
+    if (written < 0 || (size_t)written >= sizeof(expected))
+        return 0;
+    length = (size_t)written;
+    while ((match = strstr(match, expected)) != NULL) {
+        const char before = match == line ? '\0' : match[-1];
+        const char after = match[length];
+
+        if ((match == line || isspace((unsigned char)before)) &&
+            (after == '\0' || isspace((unsigned char)after)))
+            return 1;
+        match++;
+    }
+    return 0;
+}
+
+static int link_flags_have_up(const char *output)
+{
+    const char *start = strchr(output, '<');
+    const char *end;
+    char flags[256];
+    size_t length;
+    char *saveptr;
+    char *flag;
+
+    if (start == NULL || (end = strchr(start, '>')) == NULL)
+        return 0;
+    length = (size_t)(end - start - 1);
+    if (length >= sizeof(flags))
+        return 0;
+    memcpy(flags, start + 1, length);
+    flags[length] = '\0';
+    flag = strtok_r(flags, ",", &saveptr);
+    while (flag != NULL) {
+        if (strcmp(flag, "UP") == 0)
+            return 1;
+        flag = strtok_r(NULL, ",", &saveptr);
+    }
+    return 0;
+}
+
+static int bridge_stp_matches(const char *output, const char *bridge_name,
+                              const char *expected)
+{
+    const char *line = output;
+
+    while (line != NULL && *line != '\0') {
+        const char *next = strchr(line, '\n');
+        char bridge[IFNAMSIZ] = {0};
+        char identifier[64] = {0};
+        char state[16] = {0};
+
+        if (sscanf(line, "%15s %63s %15s", bridge, identifier, state) == 3 &&
+            strcmp(bridge, bridge_name) == 0 &&
+            strcmp(state, expected) == 0)
+            return 1;
+        line = next == NULL ? NULL : next + 1;
+    }
+    return 0;
+}
+
+static int route_line_matches(const char *line, const char *dest_prefix,
+                              const char *dev, const char *via,
+                              const char *src, const char *metric,
+                              const char *mtu, const char *proto,
+                              const char *scope, const char *type)
+{
+    char first[128];
+
+    if (dest_prefix[0] &&
+        (sscanf(line, "%127s", first) != 1 || strcmp(first, dest_prefix) != 0))
+        return 0;
+    if (!line_has_pair(line, "dev", dev) ||
+        !line_has_pair(line, "via", via) ||
+        !line_has_pair(line, "src", src) ||
+        !line_has_pair(line, "metric", metric) ||
+        !line_has_pair(line, "mtu", mtu) ||
+        !line_has_pair(line, "proto", proto) ||
+        !line_has_pair(line, "scope", scope))
+        return 0;
+    if (type[0] && !text_has_token(line, type) &&
+        !line_has_pair(line, "type", type))
+        return 0;
+    return 1;
+}
+
+static int route_output_matches(char *output, const char *dest_prefix,
+                                const char *dev, const char *via,
+                                const char *src, const char *metric,
+                                const char *mtu, const char *proto,
+                                const char *scope, const char *type)
+{
+    char *saveptr = NULL;
+    char *line = strtok_r(output, "\n", &saveptr);
+
+    while (line != NULL) {
+        if (route_line_matches(line, dest_prefix, dev, via, src, metric,
+                               mtu, proto, scope, type))
+            return 1;
+        line = strtok_r(NULL, "\n", &saveptr);
+    }
+    return 0;
+}
+
+static int route_query(char *output, size_t output_size,
+                       const char *family_flag, const char *dest_prefix,
+                       const char *table)
+{
+    const char *family = family_flag[0] ?
+                         family_flag :
+                         (strchr(dest_prefix, ':') != NULL ? "-6" : "-4");
+
+    if (table[0] && dest_prefix[0])
+        return execute_program(output, output_size, "ip", family, "route",
+                               "show", "table", table, dest_prefix, NULL);
+    if (dest_prefix[0])
+        return execute_program(output, output_size, "ip", family, "route",
+                               "show", dest_prefix, NULL);
+    return execute_program(output, output_size, "ip", family, "route",
+                           "show", "table", table[0] ? table : "all", NULL);
+}
+
+static int rule_line_matches(const char *line, const char *from,
+                             const char *to, const char *iif,
+                             const char *oif, const char *table,
+                             const char *prio)
+{
+    if (!line_has_pair(line, "from", from) ||
+        !line_has_pair(line, "to", to) ||
+        !line_has_pair(line, "iif", iif) ||
+        !line_has_pair(line, "oif", oif) ||
+        !line_has_pair(line, "prio", prio))
+        return 0;
+    if (table[0] && !line_has_pair(line, "lookup", table) &&
+        !line_has_pair(line, "table", table))
+        return 0;
+    return 1;
+}
+
+static int rule_output_matches(char *output, const char *from,
+                               const char *to, const char *iif,
+                               const char *oif, const char *table,
+                               const char *prio)
+{
+    char *saveptr = NULL;
+    char *line = strtok_r(output, "\n", &saveptr);
+
+    while (line != NULL) {
+        if (rule_line_matches(line, from, to, iif, oif, table, prio))
+            return 1;
+        line = strtok_r(NULL, "\n", &saveptr);
+    }
+    return 0;
+}
+
 
 /*C001*/
 /*H001*/
@@ -295,7 +519,7 @@ int handle_interface_up(int argc, char *argv[]) {
         return -1;
     }
     char *if_name = argv[2];
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         printf("Invalid interface name.\n");
         return -1;
     }
@@ -332,7 +556,7 @@ int handle_interface_down(int argc, char *argv[]) {
         return -1;
     }
     char *if_name = argv[2];
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         printf("Invalid interface name.\n");
         return -1;
     }
@@ -370,7 +594,7 @@ int handle_interface_set_mtu(int argc, char *argv[]) {
     }
     char *if_name = argv[2];
     char *mtu_value_str = argv[3];
-    if (!cnl_ifname_valid(if_name) || !cnl_config_token_valid(mtu_value_str)) {
+    if (!cli_ifname_valid(if_name) || !cnl_config_token_valid(mtu_value_str)) {
         printf("Invalid interface name or MTU.\n");
         return -1;
     }
@@ -405,7 +629,7 @@ int handle_interface_get_mac(int argc, char *argv[]) {
         return -1;
     }
     char *if_name = argv[2];
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         log_to_file("Invalid interface name.");
         printf("Invalid interface name.\n");
         return -1;
@@ -417,7 +641,8 @@ int handle_interface_get_mac(int argc, char *argv[]) {
 
         // Validation: get MAC from ifconfig and compare
         char output[1024] = {0};
-        if (execute_program(output, sizeof(output), "ifconfig", if_name, NULL) != 0) {
+        if (execute_program(output, sizeof(output), "ip", "-o", "link",
+                            "show", "dev", if_name, NULL) != 0) {
             snprintf(log_msg, sizeof(log_msg), "FAIL: Linux command validation failed for interface %s.", if_name);
             log_to_file(log_msg);
             printf("FAIL: Linux command validation failed for interface %s.\n", if_name);
@@ -456,7 +681,7 @@ int handle_interface_set_mac(int argc, char *argv[]) {
     }
     char *if_name = argv[2];
     char *mac_address = argv[3];
-    if (!cnl_ifname_valid(if_name) || !cnl_config_token_valid(mac_address)) {
+    if (!cli_ifname_valid(if_name) || !cnl_config_token_valid(mac_address)) {
         printf("Invalid interface name or MAC address.\n");
         return -1;
     }
@@ -468,7 +693,8 @@ int handle_interface_set_mac(int argc, char *argv[]) {
 
         // Validation: check with ifconfig that the MAC is set
         char output[1024] = {0};
-        if (execute_program(output, sizeof(output), "ifconfig", if_name, NULL) != 0) {
+        if (execute_program(output, sizeof(output), "ip", "-o", "link",
+                            "show", "dev", if_name, NULL) != 0) {
             printf("FAIL: Validation failed for interface %s.\n", if_name);
             return -1;
         }
@@ -510,13 +736,19 @@ int handle_route_add(int argc, char *argv[]) {
 
     // Parse fields from args
     char *args_copy = strdup(args);
+    if (args_copy == NULL)
+        return -1;
     char *token = strtok(args_copy, " ");
     char dest_prefix[64] = {0}, dev[32] = {0}, via[64] = {0}, src[64] = {0};
     char metric[16] = {0}, mtu[16] = {0}, table[16] = {0}, proto[32] = {0};
-    char scope[16] = {0}, type[16] = {0};
+    char scope[16] = {0}, type[16] = {0}, family_flag[8] = {0};
 
     while (token) {
-        if (strcmp(token, "dev") == 0 && (token = strtok(NULL, " "))) {
+        if (strcmp(token, "-4") == 0 || strcmp(token, "inet") == 0) {
+            strcpy(family_flag, "-4");
+        } else if (strcmp(token, "-6") == 0 || strcmp(token, "inet6") == 0) {
+            strcpy(family_flag, "-6");
+        } else if (strcmp(token, "dev") == 0 && (token = strtok(NULL, " "))) {
             strncpy(dev, token, sizeof(dev) - 1);
         } else if (strcmp(token, "via") == 0 && (token = strtok(NULL, " "))) {
             strncpy(via, token, sizeof(via) - 1);
@@ -535,7 +767,7 @@ int handle_route_add(int argc, char *argv[]) {
             strncpy(scope, token, sizeof(scope) - 1);
         } else if (strcmp(token, "type") == 0 && (token = strtok(NULL, " "))) {
             strncpy(type, token, sizeof(type) - 1);
-        } else if (strchr(token, '/')) {
+        } else if (strcmp(token, "default") == 0 || strchr(token, '/')) {
             strncpy(dest_prefix, token, sizeof(dest_prefix) - 1);
         }
         token = strtok(NULL, " ");
@@ -543,55 +775,14 @@ int handle_route_add(int argc, char *argv[]) {
     free(args_copy);
 
     char output[4096] = {0};
-    if (execute_program(output, sizeof(output), "ip", "route", "show", NULL) != 0 ||
+    if (route_query(output, sizeof(output), family_flag, dest_prefix, table) != 0 ||
         strlen(output) == 0) {
         printf("FAIL: Route not found in routing table.\n");
         return -1;
     }
 
-    int match = 1;
-    if (dest_prefix[0] && strstr(output, dest_prefix) == NULL) {
-        printf("FAIL: destination '%s' not found in route.\n", dest_prefix);
-        match = 0;
-    }
-    if (dev[0] && !strstr(output, dev)) {
-        printf("FAIL: dev '%s' not found in route.\n", dev);
-        match = 0;
-    }
-    if (via[0] && !strstr(output, via)) {
-        printf("FAIL: via '%s' not found in route.\n", via);
-        match = 0;
-    }
-    if (src[0] && !strstr(output, src)) {
-        printf("FAIL: src '%s' not found in route.\n", src);
-        match = 0;
-    }
-    if (metric[0] && !strstr(output, metric)) {
-        printf("FAIL: metric '%s' not found in route.\n", metric);
-        match = 0;
-    }
-    if (mtu[0] && !strstr(output, mtu)) {
-        printf("FAIL: mtu '%s' not found in route.\n", mtu);
-        match = 0;
-    }
-    if (table[0] && !strstr(output, table)) {
-        printf("FAIL: table '%s' not found in route.\n", table);
-        match = 0;
-    }
-    if (proto[0] && !strstr(output, proto)) {
-        printf("FAIL: proto '%s' not found in route.\n", proto);
-        match = 0;
-    }
-    if (scope[0] && !strstr(output, scope)) {
-        printf("FAIL: scope '%s' not found in route.\n", scope);
-        match = 0;
-    }
-    if (type[0] && !strstr(output, type)) {
-        printf("FAIL: type '%s' not found in route.\n", type);
-        match = 0;
-    }
-
-    if (match) {
+    if (route_output_matches(output, dest_prefix, dev, via, src, metric,
+                             mtu, proto, scope, type)) {
         printf("PASS: Route fields validated successfully.\n");
         return 0;
     } else {
@@ -618,13 +809,19 @@ int handle_route_delete(int argc, char *argv[]) {
 
     // Parse the fields
     char *args_copy = strdup(args);
+    if (args_copy == NULL)
+        return -1;
     char *token = strtok(args_copy, " ");
     char dest_prefix[64] = {0}, dev[32] = {0}, via[64] = {0}, src[64] = {0};
     char metric[16] = {0}, mtu[16] = {0}, table[16] = {0}, proto[32] = {0};
-    char scope[16] = {0}, type[16] = {0};
+    char scope[16] = {0}, type[16] = {0}, family_flag[8] = {0};
 
     while (token) {
-        if (strcmp(token, "dev") == 0 && (token = strtok(NULL, " "))) {
+        if (strcmp(token, "-4") == 0 || strcmp(token, "inet") == 0) {
+            strcpy(family_flag, "-4");
+        } else if (strcmp(token, "-6") == 0 || strcmp(token, "inet6") == 0) {
+            strcpy(family_flag, "-6");
+        } else if (strcmp(token, "dev") == 0 && (token = strtok(NULL, " "))) {
             strncpy(dev, token, sizeof(dev) - 1);
         } else if (strcmp(token, "via") == 0 && (token = strtok(NULL, " "))) {
             strncpy(via, token, sizeof(via) - 1);
@@ -643,7 +840,7 @@ int handle_route_delete(int argc, char *argv[]) {
             strncpy(scope, token, sizeof(scope) - 1);
         } else if (strcmp(token, "type") == 0 && (token = strtok(NULL, " "))) {
             strncpy(type, token, sizeof(type) - 1);
-        } else if (strchr(token, '/')) {
+        } else if (strcmp(token, "default") == 0 || strchr(token, '/')) {
             strncpy(dest_prefix, token, sizeof(dest_prefix) - 1);
         }
         token = strtok(NULL, " ");
@@ -651,28 +848,13 @@ int handle_route_delete(int argc, char *argv[]) {
     free(args_copy);
 
     char output[4096] = {0};
-    if (execute_program(output, sizeof(output), "ip", "route", "show", NULL) == 0 &&
-        strlen(output) > 0) {
-        // Still found, check if any of the deleted fields still exist
-        int found = 0;
-        if (dest_prefix[0] && strstr(output, dest_prefix)) found = 1;
-        if (dev[0] && strstr(output, dev)) found = 1;
-        if (via[0] && strstr(output, via)) found = 1;
-        if (src[0] && strstr(output, src)) found = 1;
-        if (metric[0] && strstr(output, metric)) found = 1;
-        if (mtu[0] && strstr(output, mtu)) found = 1;
-        if (table[0] && strstr(output, table)) found = 1;
-        if (proto[0] && strstr(output, proto)) found = 1;
-        if (scope[0] && strstr(output, scope)) found = 1;
-        if (type[0] && strstr(output, type)) found = 1;
-
-        if (!found) {
-            printf("PASS: Route deletion verified. No matching fields remain.\n");
-            return 0;
-        } else {
-            printf("FAIL: Route still present in routing table.\n");
-            return -1;
-        }
+    if (route_query(output, sizeof(output), family_flag, dest_prefix, table) != 0)
+        return -1;
+    if (strlen(output) > 0 &&
+        route_output_matches(output, dest_prefix, dev, via, src, metric,
+                             mtu, proto, scope, type)) {
+        printf("FAIL: Route still present in routing table.\n");
+        return -1;
     }
 
     printf("PASS: Route completely removed from routing table.\n");
@@ -690,7 +872,7 @@ int handle_vlan_create(int argc, char *argv[]) {
     char vlan_name[IFNAMSIZ] = {0};
     char *end = NULL;
     long parsed_vlan_id = strtol(argv[3], &end, 10);
-    if (!cnl_ifname_valid(if_name) || end == argv[3] || *end != '\0' ||
+    if (!cli_ifname_valid(if_name) || end == argv[3] || *end != '\0' ||
         parsed_vlan_id < 0 || parsed_vlan_id > 4094) {
         log_to_file("Invalid interface name or VLAN ID.");
         return -1;
@@ -741,7 +923,7 @@ int handle_vlan_delete(int argc, char *argv[]) {
         return -1;
     }
     char *vlan_name = argv[2];
-    if (!cnl_ifname_valid(vlan_name)) {
+    if (!cli_ifname_valid(vlan_name)) {
         printf("Invalid VLAN interface name.\n");
         return -1;
     }
@@ -785,7 +967,7 @@ int handle_bridge_create(int argc, char *argv[]) {
     }
 
     char *bridge_name = argv[2];
-    if (!cnl_ifname_valid(bridge_name)) {
+    if (!cli_ifname_valid(bridge_name)) {
         printf("Invalid bridge name.\n");
         return -1;
     }
@@ -825,7 +1007,7 @@ int handle_bridge_delete(int argc, char *argv[]) {
         return -1;
     }
     char *bridge_name = argv[2];
-    if (!cnl_ifname_valid(bridge_name)) {
+    if (!cli_ifname_valid(bridge_name)) {
         printf("Invalid bridge name.\n");
         return -1;
     }
@@ -857,7 +1039,7 @@ int handle_interface_add_to_bridge(int argc, char *argv[]) {
 
     char *bridge_name = argv[2];
     char *if_name = argv[3];
-    if (!cnl_ifname_valid(bridge_name) || !cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(bridge_name) || !cli_ifname_valid(if_name)) {
         printf("Invalid bridge or interface name.\n");
         return -1;
     }
@@ -909,7 +1091,7 @@ int handle_interface_remove_from_bridge(int argc, char *argv[]) {
         return -1;
     }
     char *if_name = argv[2];
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         printf("Invalid interface name.\n");
         return -1;
     }
@@ -939,7 +1121,7 @@ int handle_interface_status(int argc, char *argv[]) {
         return -1;
     }
     char *if_name = argv[2];
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         log_to_file("Invalid interface name.");
         printf("Invalid interface name.\n");
         return -1;
@@ -950,14 +1132,15 @@ int handle_interface_status(int argc, char *argv[]) {
         printf("Interface %s is %s.\n", if_name, status ? "UP" : "DOWN");
 
         char output[1024] = {0};
-        if (execute_program(output, sizeof(output), "ifconfig", if_name, NULL) != 0) {
+        if (execute_program(output, sizeof(output), "ip", "-o", "link",
+                            "show", "dev", if_name, NULL) != 0) {
             snprintf(log_msg, sizeof(log_msg), "FAIL: Linux command validation failed for interface %s.", if_name);
             log_to_file(log_msg);
             printf("FAIL: Linux command validation failed for interface %s.\n", if_name);
             return -1;
         }
 
-        int up_count = strstr(output, "UP") != NULL;
+        int up_count = link_flags_have_up(output);
         if ((status && up_count > 0) || (!status && up_count == 0)) {
             snprintf(log_msg, sizeof(log_msg), "PASS: Validation successful. Interface %s is %s as expected.", if_name, status ? "UP" : "DOWN");
             log_to_file(log_msg);
@@ -985,7 +1168,7 @@ int handle_interface_get_ip(int argc, char *argv[]) {
         return -1;
     }
     char *if_name = argv[2];
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         log_to_file("Invalid interface name.");
         printf("Invalid interface name.\n");
         return -1;
@@ -1004,7 +1187,7 @@ int handle_interface_get_ip(int argc, char *argv[]) {
             return -1;
         }
 
-        if (strstr(output, ip) != NULL && strlen(ip) > 0) {
+        if (text_has_address(output, ip) && strlen(ip) > 0) {
             snprintf(log_msg, sizeof(log_msg), "PASS: Validation successful. IP %s is present in ip command output for %s.", ip, if_name);
             log_to_file(log_msg);
             printf("PASS: Validation successful. IP %s is present in ip command output for %s.\n", ip, if_name);
@@ -1033,7 +1216,7 @@ int handle_interface_set_netmask(int argc, char *argv[]) {
     char *if_name = argv[2];
     char *netmask = argv[3];
     struct in_addr mask;
-    if (!cnl_ifname_valid(if_name) || inet_pton(AF_INET, netmask, &mask) != 1) {
+    if (!cli_ifname_valid(if_name) || inet_pton(AF_INET, netmask, &mask) != 1) {
         log_to_file("Invalid interface name or netmask.");
         printf("Invalid interface name or netmask.\n");
         return -1;
@@ -1050,7 +1233,7 @@ int handle_interface_set_netmask(int argc, char *argv[]) {
             return -1;
         }
 
-        if (strstr(output, netmask) != NULL) {
+        if (text_has_token(output, netmask)) {
             snprintf(log_msg, sizeof(log_msg), "PASS: Validation successful. Netmask %s is present in ifconfig output for %s.", netmask, if_name);
             log_to_file(log_msg);
             printf("PASS: Validation successful. Netmask %s is present in ifconfig output for %s.\n", netmask, if_name);
@@ -1078,7 +1261,7 @@ int handle_bridge_set_stp(int argc, char *argv[]) {
     }
     char *bridge_name = argv[2];
     char *stp_state = argv[3];
-    if (!cnl_ifname_valid(bridge_name) ||
+    if (!cli_ifname_valid(bridge_name) ||
         (strcasecmp(stp_state, "on") != 0 && strcasecmp(stp_state, "off") != 0)) {
         log_to_file("Invalid bridge name or STP state.");
         printf("Invalid bridge name or STP state.\n");
@@ -1097,7 +1280,7 @@ int handle_bridge_set_stp(int argc, char *argv[]) {
         }
 
         const char *expected = (strcasecmp(stp_state, "on") == 0) ? "yes" : "no";
-        if (strstr(output, bridge_name) != NULL && strstr(output, expected) != NULL) {
+        if (bridge_stp_matches(output, bridge_name, expected)) {
             snprintf(log_msg, sizeof(log_msg), "PASS: Validation successful. STP for %s is '%s' as expected.", bridge_name, expected);
             log_to_file(log_msg);
             printf("PASS: Validation successful. STP for %s is '%s' as expected.\n", bridge_name, expected);
@@ -1124,7 +1307,7 @@ int handle_interface_rename(int argc, char *argv[]) {
     }
     char *if_name = argv[2];
     char *new_name = argv[3];
-    if (!cnl_ifname_valid(if_name) || !cnl_ifname_valid(new_name)) {
+    if (!cli_ifname_valid(if_name) || !cli_ifname_valid(new_name)) {
         printf("Invalid interface name.\n");
         return -1;
     }
@@ -1173,7 +1356,7 @@ int handle_interface_delete(int argc, char *argv[]) {
         return -1;
     }
     char *if_name = argv[2];
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         printf("Invalid interface name.\n");
         return -1;
     }
@@ -1209,7 +1392,7 @@ int handle_neighbour_delete(int argc, char *argv[]) {
     char *ip = argv[3];
     struct in_addr address4;
     struct in6_addr address6;
-    if (!cnl_ifname_valid(if_name) ||
+    if (!cli_ifname_valid(if_name) ||
         (inet_pton(AF_INET, ip, &address4) != 1 &&
          inet_pton(AF_INET6, ip, &address6) != 1)) {
         printf("Invalid interface name or neighbour IP.\n");
@@ -1232,7 +1415,7 @@ int handle_get_ipv6_address(int argc, char *argv[]) {
     }
 
     char *if_name = argv[2];
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         printf("Invalid interface name.\n");
         return -1;
     }
@@ -1248,7 +1431,7 @@ int handle_get_ipv6_address(int argc, char *argv[]) {
             return -1;
         }
 
-        if (strstr(output, ipv6_addr) != NULL && strlen(ipv6_addr) > 0) {
+        if (text_has_address(output, ipv6_addr) && strlen(ipv6_addr) > 0) {
             printf("PASS: Validation successful. IPv6 address %s is present in system output for %s.\n", ipv6_addr, if_name);
             return 0;
         } else {
@@ -1309,14 +1492,15 @@ int handle_addr_add(int argc, char *argv[]) {
     }
     free(args_copy);
 
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         printf("Invalid interface name.\n");
         return -1;
     }
 
     char output[2048] = {0};
     if (execute_program(output, sizeof(output), "ip", "address", "show", "dev",
-                        if_name, NULL) != 0 || strstr(output, ip_with_mask) == NULL) {
+                        if_name, NULL) != 0 ||
+        !text_has_token(output, ip_with_mask)) {
         printf("FAIL: Validation failed for address: %s\n", args);
         log_to_file("FAIL: Address not present in system after addition.");
         return -1;
@@ -1406,7 +1590,7 @@ int handle_addr_delete(int argc, char *argv[]) {
     }
     free(args_copy);
 
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         printf("Invalid interface name.\n");
         return -1;
     }
@@ -1414,7 +1598,7 @@ int handle_addr_delete(int argc, char *argv[]) {
     char output[2048] = {0};
     int present = execute_program(output, sizeof(output), "ip", "address", "show",
                                   "dev", if_name, NULL);
-    if (present == 0 && strstr(output, ip_with_mask)) {
+    if (present == 0 && text_has_token(output, ip_with_mask)) {
         printf("FAIL: Validation failed. Address still present: %s\n", args);
         log_to_file("FAIL: Address still present after deletion.");
         return -1;
@@ -1489,56 +1673,7 @@ int handle_rule_add(int argc, char *argv[]) {
         return -1;
     }
 
-    // --- Validate that all expected tokens appear together in any rule line ---
-    char *line_saveptr = NULL;
-    char *line = strtok_r(output, "\n", &line_saveptr);
-    int matched = 0;
-
-    while (line) {
-        int found = 1;
-        // For 'from', match "from <value>" as a word
-        if (from[0]) {
-            char needle[80];
-            snprintf(needle, sizeof(needle), "from %s", from);
-            if (!strstr(line, needle)) found = 0;
-        }
-        if (to[0]) {
-            char needle[80];
-            snprintf(needle, sizeof(needle), "to %s", to);
-            if (!strstr(line, needle)) found = 0;
-        }
-        if (iif[0]) {
-            char needle[80];
-            snprintf(needle, sizeof(needle), "iif %s", iif);
-            if (!strstr(line, needle)) found = 0;
-        }
-        if (oif[0]) {
-            char needle[80];
-            snprintf(needle, sizeof(needle), "oif %s", oif);
-            if (!strstr(line, needle)) found = 0;
-        }
-        if (table[0]) {
-            // Try both "lookup <table>" and "table <table>"
-            char needle1[80], needle2[80];
-            snprintf(needle1, sizeof(needle1), "lookup %s", table);
-            snprintf(needle2, sizeof(needle2), "table %s", table);
-            if (!strstr(line, needle1) && !strstr(line, needle2)) found = 0;
-        }
-        if (prio[0]) {
-            char needle[80];
-            snprintf(needle, sizeof(needle), "prio %s", prio);
-            if (!strstr(line, needle)) found = 0;
-        }
-
-        if (found) {
-            matched = 1;
-            break;
-        }
-
-        line = strtok_r(NULL, "\n", &line_saveptr);
-    }
-
-    if (matched) {
+    if (rule_output_matches(output, from, to, iif, oif, table, prio)) {
         printf("PASS: Rule fields validated successfully.\n");
         return 0;
     } else {
@@ -1614,16 +1749,7 @@ int handle_rule_delete(int argc, char *argv[]) {
         return -1;
     }
 
-    // Validate rule absence
-    int match = 0;
-    if (from[0] && strstr(output, from)) match = 1;
-    if (to[0] && strstr(output, to)) match = 1;
-    if (iif[0] && strstr(output, iif)) match = 1;
-    if (oif[0] && strstr(output, oif)) match = 1;
-    if (table[0] && strstr(output, table)) match = 1;
-    if (prio[0] && strstr(output, prio)) match = 1;
-
-    if (!match) {
+    if (!rule_output_matches(output, from, to, iif, oif, table, prio)) {
         printf("PASS: Validation successful. Rule is no longer present.\n");
         return 0;
     } else {
@@ -1658,7 +1784,7 @@ int handle_interface_get_stats(int argc, char *argv[]) {
         return -1;
     }
     char *if_name = argv[2];
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         printf("Invalid interface name.\n");
         return -1;
     }
@@ -1705,7 +1831,7 @@ int handle_neighbour_get_list(int argc, char *argv[]) {
     if (argc == 4 && argv[3] && strlen(argv[3]) > 0) {
         if_name = argv[3];
     }
-    if (if_name != NULL && !cnl_ifname_valid(if_name)) {
+    if (if_name != NULL && !cli_ifname_valid(if_name)) {
         printf("Invalid interface name.\n");
         neighbour_free_neigh(neigh_info);
         return -1;
@@ -1743,7 +1869,7 @@ int handle_bridge_get_info(int argc, char *argv[]) {
         return -1;
     }
     char *bridge_name = argv[2];
-    if (!cnl_ifname_valid(bridge_name)) {
+    if (!cli_ifname_valid(bridge_name)) {
         printf("Invalid bridge name.\n");
         return -1;
     }
@@ -1818,7 +1944,7 @@ int handle_bridge_free_info(int argc, char *argv[]) {
         return -1;
     }
     char *bridge_name = argv[2];
-    if (!cnl_ifname_valid(bridge_name)) {
+    if (!cli_ifname_valid(bridge_name)) {
         printf("Invalid bridge name.\n");
         return -1;
     }
@@ -1918,7 +2044,7 @@ int handle_interface_exist(int argc, char *argv[]) {
         return -1;
     }
     char *if_name = argv[2];
-    if (!cnl_ifname_valid(if_name)) {
+    if (!cli_ifname_valid(if_name)) {
         printf("Invalid interface name.\n");
         return -1;
     }
@@ -1958,7 +2084,7 @@ int handle_interface_set_flags(int argc, char *argv[]) {
     char *if_name = argv[2];
     char *end = NULL;
     unsigned long parsed_flags = strtoul(argv[3], &end, 0);
-    if (!cnl_ifname_valid(if_name) || end == argv[3] || *end != '\0' ||
+    if (!cli_ifname_valid(if_name) || end == argv[3] || *end != '\0' ||
         parsed_flags > UINT32_MAX) {
         printf("Invalid interface name or flags.\n");
         return -1;
@@ -2093,7 +2219,7 @@ static int open_trusted_xml(const char *filename)
         return -1;
     }
 
-    fd = open(filename, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    fd = open(filename, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) {
         fprintf(stderr, "[DEBUG] Refusing missing or unsafe XML file: %s\n",
                 strerror(errno));
