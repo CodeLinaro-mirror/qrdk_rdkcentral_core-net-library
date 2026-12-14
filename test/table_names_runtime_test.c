@@ -4,6 +4,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <netlink/addr.h>
+
 #include "libnet.h"
 #include "libnet_util.h"
 
