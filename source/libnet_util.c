@@ -43,6 +43,9 @@
 
 /************** Common helpers ******************/
 
+static int parse_unsigned_field(const char *input, unsigned long maximum,
+                                unsigned long *value);
+
 /*H004*/
 static pthread_once_t table_names_once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t table_names_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -190,11 +193,19 @@ int libnet_route_table_id(const char *name)
         }
         if (table_names_status < 0 || table_names_file_changed())
                 load_table_names();
-        for (entry = table_names; entry != NULL; entry = entry->next) {
-                if (strcmp(entry->name, name) == 0) {
-                        if (entry->id <= INT_MAX)
-                                table_id = (int)entry->id;
-                        break;
+        {
+                unsigned long numeric_value;
+                if (parse_unsigned_field(name, UINT32_MAX, &numeric_value) == 0 &&
+                    numeric_value <= INT_MAX)
+                        table_id = (int)numeric_value;
+        }
+        if (table_id < 0) {
+                for (entry = table_names; entry != NULL; entry = entry->next) {
+                        if (strcmp(entry->name, name) == 0) {
+                                if (entry->id <= INT_MAX)
+                                        table_id = (int)entry->id;
+                                break;
+                        }
                 }
         }
         if (table_id < 0) {
