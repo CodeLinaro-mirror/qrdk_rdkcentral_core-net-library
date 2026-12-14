@@ -358,8 +358,9 @@ static int route_line_matches(const char *line, const char *dest_prefix,
         !line_has_pair(line, "proto", proto) ||
         !line_has_pair(line, "scope", scope))
         return 0;
-    if (type[0] && !text_has_token(line, type) &&
-        !line_has_pair(line, "type", type))
+    if (type[0] && !(strcmp(type, "unicast") == 0 && !leading_type) &&
+        (leading_type ? strcmp(first, type) != 0 :
+         !text_has_token(line, type) && !line_has_pair(line, "type", type)))
         return 0;
     return 1;
 }
@@ -1637,7 +1638,11 @@ int handle_addr_delete(int argc, char *argv[]) {
     char output[2048] = {0};
     int present = execute_program(output, sizeof(output), "ip", "address", "show",
                                   "dev", if_name, NULL);
-    if (present == 0 && text_has_token(output, ip_with_mask)) {
+    if (present != 0) {
+        printf("FAIL: Unable to verify address after deletion: %s\n", args);
+        return -1;
+    }
+    if (text_has_token(output, ip_with_mask)) {
         printf("FAIL: Validation failed. Address still present: %s\n", args);
         log_to_file("FAIL: Address still present after deletion.");
         return -1;
@@ -2122,8 +2127,10 @@ int handle_interface_set_flags(int argc, char *argv[]) {
 
     char *if_name = argv[2];
     char *end = NULL;
+    errno = 0;
     unsigned long parsed_flags = strtoul(argv[3], &end, 0);
-    if (!cli_ifname_valid(if_name) || end == argv[3] || *end != '\0' ||
+    if (!cli_ifname_valid(if_name) || argv[3][0] == '-' ||
+        errno == ERANGE || end == argv[3] || *end != '\0' ||
         parsed_flags > UINT32_MAX) {
         printf("Invalid interface name or flags.\n");
         return -1;

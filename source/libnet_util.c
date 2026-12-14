@@ -204,7 +204,7 @@ int libnet_route_table_id(const char *name)
         }
         if (table_id < 0) {
                 for (entry = table_names; entry != NULL; entry = entry->next) {
-                        if (strcmp(entry->name, name) == 0) {
+                        if (strcasecmp(entry->name, name) == 0) {
                                 if (entry->id <= INT_MAX)
                                         table_id = (int)entry->id;
                                 break;
@@ -212,13 +212,16 @@ int libnet_route_table_id(const char *name)
                 }
         }
         if (table_id < 0) {
-                if (strcmp(name, "unspec") == 0 || strcmp(name, "all") == 0)
+                if (strcasecmp(name, "unspec") == 0 ||
+                    strcasecmp(name, "all") == 0)
                         table_id = 0;
-                else if (strcmp(name, "default") == 0)
+                else if (strcasecmp(name, "compat") == 0)
+                        table_id = 252;
+                else if (strcasecmp(name, "default") == 0)
                         table_id = 253;
-                else if (strcmp(name, "main") == 0)
+                else if (strcasecmp(name, "main") == 0)
                         table_id = 254;
-                else if (strcmp(name, "local") == 0)
+                else if (strcasecmp(name, "local") == 0)
                         table_id = 255;
         }
         ret = pthread_mutex_unlock(&table_names_lock);

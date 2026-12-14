@@ -23,6 +23,15 @@ ACLOCAL_AMFLAGS = -I m4
 
 bin_PROGRAMS = libnet_gtest.bin
 
+bin_PROGRAMS += table_names_runtime_test.bin
+
+table_names_runtime_test_bin_CPPFLAGS = -I${top_srcdir}/source \
+                                       -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/ccsp \
+                                       -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/libnl3
+table_names_runtime_test_bin_SOURCES = table_names_runtime_test.c
+table_names_runtime_test_bin_LDFLAGS = -pthread
+table_names_runtime_test_bin_LDADD = ${top_builddir}/source/libnet.la
+
 libnet_gtest_bin_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/gtest \
                             -I${top_srcdir}/gtest/include \
                             -I${top_srcdir}/source \
