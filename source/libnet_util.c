@@ -17,6 +17,7 @@
  */
 
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 #include <ctype.h>
 #include <stdarg.h>
@@ -51,6 +52,12 @@ static dev_t table_names_device;
 static ino_t table_names_inode;
 static off_t table_names_size;
 static struct timespec table_names_mtime;
+struct route_table_name {
+        unsigned int id;
+        char *name;
+        struct route_table_name *next;
+};
+static struct route_table_name *table_names;
 
 static void remember_table_names_metadata(void)
 {
@@ -84,9 +91,82 @@ static int table_names_file_changed(void)
 /*H004*/
 static void load_table_names(void)
 {
+        struct route_table_name *new_names = NULL;
+        struct route_table_name *entry;
+        char line[256];
+        FILE *file;
+
         remember_table_names_metadata();
-        table_names_status =
-                rtnl_route_read_table_names("/etc/iproute2/rt_tables");
+        file = fopen("/etc/iproute2/rt_tables", "r");
+        if (file == NULL) {
+                table_names_status = -1;
+                goto REPLACE;
+        }
+
+        while (fgets(line, sizeof(line), file) != NULL) {
+                unsigned long id;
+                char *comment = strchr(line, '#');
+                char name[128];
+                char *end;
+
+                if (comment != NULL)
+                        *comment = '\0';
+                errno = 0;
+                id = strtoul(line, &end, 0);
+                if (line == end || errno == ERANGE ||
+                    id > UINT32_MAX || sscanf(end, " %127s", name) != 1)
+                        continue;
+                entry = calloc(1, sizeof(*entry));
+                if (entry == NULL) {
+                        fclose(file);
+                        table_names_status = -1;
+                        while (new_names != NULL) {
+                                entry = new_names;
+                                new_names = entry->next;
+                                free(entry->name);
+                                free(entry);
+                        }
+                        goto REPLACE;
+                }
+                entry->id = (unsigned int)id;
+                entry->name = strdup(name);
+                if (entry->name == NULL) {
+                        fclose(file);
+                        free(entry);
+                        table_names_status = -1;
+                        while (new_names != NULL) {
+                                entry = new_names;
+                                new_names = entry->next;
+                                free(entry->name);
+                                free(entry);
+                        }
+                        goto REPLACE;
+                }
+                entry->next = new_names;
+                new_names = entry;
+        }
+        if (ferror(file)) {
+                fclose(file);
+                table_names_status = -1;
+                while (new_names != NULL) {
+                        entry = new_names;
+                        new_names = entry->next;
+                        free(entry->name);
+                        free(entry);
+                }
+                goto REPLACE;
+        }
+        fclose(file);
+        table_names_status = 0;
+
+REPLACE:
+        while (table_names != NULL) {
+                entry = table_names;
+                table_names = entry->next;
+                free(entry->name);
+                free(entry);
+        }
+        table_names = new_names;
         if (table_names_status < 0)
                 CNL_LOG_ERROR("Failed to read /etc/iproute2/rt_tables\n");
 }
@@ -95,6 +175,7 @@ static void load_table_names(void)
 int libnet_route_table_id(const char *name)
 {
         int table_id = -1;
+        struct route_table_name *entry;
         int ret = pthread_mutex_lock(&table_names_lock);
 
         if (ret != 0) {
@@ -109,13 +190,22 @@ int libnet_route_table_id(const char *name)
         }
         if (table_names_file_changed())
                 load_table_names();
-        table_id = rtnl_route_str2table(name);
+        for (entry = table_names; entry != NULL; entry = entry->next) {
+                if (strcmp(entry->name, name) == 0) {
+                        if (entry->id <= INT_MAX)
+                                table_id = (int)entry->id;
+                        break;
+                }
+        }
         if (table_id < 0) {
-                table_names_status =
-                        rtnl_route_read_table_names("/etc/iproute2/rt_tables");
-                if (table_names_status < 0)
-                        CNL_LOG_ERROR("Failed to refresh /etc/iproute2/rt_tables\n");
-                table_id = rtnl_route_str2table(name);
+                if (strcmp(name, "unspec") == 0 || strcmp(name, "all") == 0)
+                        table_id = 0;
+                else if (strcmp(name, "default") == 0)
+                        table_id = 253;
+                else if (strcmp(name, "main") == 0)
+                        table_id = 254;
+                else if (strcmp(name, "local") == 0)
+                        table_id = 255;
         }
         ret = pthread_mutex_unlock(&table_names_lock);
         if (ret != 0)
