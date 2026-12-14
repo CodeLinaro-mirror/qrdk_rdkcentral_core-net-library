@@ -46,15 +46,14 @@ int cnl_ifname_valid(const char *name)
 
         if (name == NULL)
                 return 0;
-        length = strlen(name);
+        length = strnlen(name, IFNAMSIZ);
         if (length == 0 || length >= IFNAMSIZ ||
-            strstr(name, "..") != NULL ||
-            !isalnum((unsigned char)name[0]))
+            (length == 1 && name[0] == '.') ||
+            (length == 2 && strcmp(name, "..") == 0))
                 return 0;
-        for (i = 1; i < length; i++) {
+        for (i = 0; i < length; i++) {
                 unsigned char c = (unsigned char)name[i];
-                if (!isalnum(c) && c != '_' && c != '-' && c != '.' &&
-                    c != ':')
+                if (c == '/' || c == ':' || isspace(c) || iscntrl(c))
                         return 0;
         }
         return 1;
