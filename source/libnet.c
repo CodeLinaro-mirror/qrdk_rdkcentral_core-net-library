@@ -1134,6 +1134,7 @@ FREE_SOCKET:
  * @param args Routing configuration [default, device, table, via].
  * @return libnet_status Status of the operation.
  */
+/*C003*/
 static int append_route_field(char *destination, size_t destination_size,
                               const char *prefix, const char *value)
 {
@@ -1153,6 +1154,8 @@ static int append_route_field(char *destination, size_t destination_size,
         return 0;
 }
 
+/*C003*/
+/*H003*/
 libnet_status route_add(char *args)
 {
         struct nl_sock *sock;
@@ -1348,6 +1351,8 @@ static void route_delete_cb(struct nl_object *obj, void *arg)
  * @param args Routing configuration [default, device, table, via].
  * @return libnet_status Status of the operation.
  */
+/*C003*/
+/*H003*/
 libnet_status route_delete(char *args)
 {
         CNL_LOG_INFO("Entering with args: '%s'\n", args);
