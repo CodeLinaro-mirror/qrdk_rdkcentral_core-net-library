@@ -736,6 +736,8 @@ libnet_status interface_set_mtu(const char *if_name, char *val)
 /*H007*/
 libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
 {
+        if (mac != NULL && size > 0)
+                mac[0] = '\0';
         if (!cnl_ifname_valid(if_name))
                 return CNL_STATUS_FAILURE;
         if (mac == NULL || size < 18)

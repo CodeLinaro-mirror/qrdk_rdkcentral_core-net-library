@@ -36,7 +36,7 @@ table_names_runtime_test_bin_LDADD = ${top_builddir}/source/libnet.la
 
 check_LTLIBRARIES = libfail_neighbour_alloc.la
 libfail_neighbour_alloc_la_SOURCES = fail_neighbour_alloc.c
-libfail_neighbour_alloc_la_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/libnl3
+libfail_neighbour_alloc_la_CPPFLAGS = -I${PKG_CONFIG_SYSROOT_DIR}/usr/include/libnl3/
 libfail_neighbour_alloc_la_LDFLAGS = -module -avoid-version -ldl \
     -rpath $(abs_builddir)
 

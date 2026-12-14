@@ -820,7 +820,7 @@ TEST_F(InterfaceTestSuite, InterfaceGetMacBufferBoundary)
     EXPECT_EQ(CNL_STATUS_FAILURE,
               interface_get_mac(interfaceName.c_str(), undersized,
                                 sizeof(undersized)));
-    EXPECT_STREQ("unchanged", undersized);
+    EXPECT_EQ('\0', undersized[0]);
     EXPECT_EQ(CNL_STATUS_FAILURE,
               interface_get_mac(interfaceName.c_str(), nullptr, sizeof(exact)));
 }
