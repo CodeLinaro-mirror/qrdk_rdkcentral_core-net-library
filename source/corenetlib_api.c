@@ -188,6 +188,8 @@ int validate_ip_address(const char *ip) {
 }
 
 
+/*C001*/
+/*H001*/
 static int execute_program(char *output, size_t output_size,
                            const char *program, ...)
 {
@@ -286,6 +288,7 @@ static int execute_program(char *output, size_t output_size,
     return 0;
 }
 
+/*C001*/
 int handle_interface_up(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: interface_up <if_name>\n");
@@ -322,6 +325,7 @@ int handle_interface_up(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_down(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: interface_down <if_name>\n");
@@ -358,6 +362,7 @@ int handle_interface_down(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_set_mtu(int argc, char *argv[]) {
     if (argc != 4 || argv[2] == NULL || argv[3] == NULL || strlen(argv[2]) == 0 || strlen(argv[3]) == 0) {
         printf("Usage: interface_set_mtu <if_name> <mtu_value>\n");
@@ -392,6 +397,7 @@ int handle_interface_set_mtu(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_get_mac(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         log_to_file("Usage: interface_get_mac <if_name>");
@@ -442,6 +448,7 @@ int handle_interface_get_mac(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_set_mac(int argc, char *argv[]) {
     if (argc != 4 || argv[2] == NULL || argv[3] == NULL || strlen(argv[2]) == 0 || strlen(argv[3]) == 0) {
         printf("Usage: interface_set_mac <if_name> <mac_address>\n");
@@ -485,6 +492,8 @@ int handle_interface_set_mac(int argc, char *argv[]) {
 }
 
 
+/*C001*/
+/*H001*/
 int handle_route_add(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: route_add <args>\n");
@@ -591,6 +600,8 @@ int handle_route_add(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
+/*H001*/
 int handle_route_delete(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: route_delete <args>\n");
@@ -669,6 +680,7 @@ int handle_route_delete(int argc, char *argv[]) {
 }
 
 
+/*C001*/
 int handle_vlan_create(int argc, char *argv[]) {
     if (argc != 4 || argv[2] == NULL || argv[3] == NULL || strlen(argv[2]) == 0 || strlen(argv[3]) == 0) {
         log_to_file("Usage: vlan_create <if_name> <vlan_id>");
@@ -721,6 +733,7 @@ int handle_vlan_create(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_vlan_delete(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         log_to_file("Usage: vlan_delete <vlan_name>");
@@ -763,6 +776,7 @@ int handle_vlan_delete(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_bridge_create(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: bridge_create <bridge_name>\n");
@@ -804,6 +818,7 @@ int handle_bridge_create(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_bridge_delete(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: bridge_delete <bridge_name>\n");
@@ -832,6 +847,7 @@ int handle_bridge_delete(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_add_to_bridge(int argc, char *argv[]) {
     if (argc != 4 || argv[2] == NULL || argv[3] == NULL ||
         strlen(argv[2]) == 0 || strlen(argv[3]) == 0) {
@@ -886,6 +902,7 @@ int handle_interface_add_to_bridge(int argc, char *argv[]) {
 }
 
 
+/*C001*/
 int handle_interface_remove_from_bridge(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: interface_remove_from_bridge <if_name>\n");
@@ -914,6 +931,7 @@ int handle_interface_remove_from_bridge(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_status(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         log_to_file("Usage: interface_status <if_name>");
@@ -959,6 +977,7 @@ int handle_interface_status(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_get_ip(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         log_to_file("Usage: interface_get_ip <if_name>");
@@ -1004,6 +1023,7 @@ int handle_interface_get_ip(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_set_netmask(int argc, char *argv[]) {
     if (argc != 4 || argv[2] == NULL || argv[3] == NULL || strlen(argv[2]) == 0 || strlen(argv[3]) == 0) {
         log_to_file("Usage: interface_set_netmask <if_name> <netmask>");
@@ -1049,6 +1069,7 @@ int handle_interface_set_netmask(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_bridge_set_stp(int argc, char *argv[]) {
     if (argc != 4 || argv[2] == NULL || argv[3] == NULL || strlen(argv[2]) == 0 || strlen(argv[3]) == 0) {
         log_to_file("Usage: bridge_set_stp <bridge_name> <on|off>");
@@ -1095,6 +1116,7 @@ int handle_bridge_set_stp(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_rename(int argc, char *argv[]) {
     if (argc != 4 || argv[2] == NULL || argv[3] == NULL || strlen(argv[2]) == 0 || strlen(argv[3]) == 0) {
         printf("Usage: interface_rename <if_name> <new_name>\n");
@@ -1144,6 +1166,7 @@ int handle_interface_rename(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_delete(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: interface_delete <if_name>\n");
@@ -1176,6 +1199,7 @@ int handle_interface_delete(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_neighbour_delete(int argc, char *argv[]) {
     if (argc != 4 || argv[2] == NULL || argv[3] == NULL || strlen(argv[2]) == 0 || strlen(argv[3]) == 0) {
         printf("Usage: neighbour_delete <if_name> <ip>\n");
@@ -1200,6 +1224,7 @@ int handle_neighbour_delete(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_get_ipv6_address(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: get_ipv6_address <if_name>\n");
@@ -1237,6 +1262,8 @@ int handle_get_ipv6_address(int argc, char *argv[]) {
 }
 
 
+/*C001*/
+/*H001*/
 int handle_addr_add(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: addr_add <args>\n");
@@ -1331,6 +1358,8 @@ int handle_addr_add(int argc, char *argv[]) {
 }
 
 
+/*C001*/
+/*H001*/
 int handle_addr_delete(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: addr_delete <args>\n");
@@ -1398,6 +1427,8 @@ int handle_addr_delete(int argc, char *argv[]) {
     return 0;
 }
 
+/*C001*/
+/*H001*/
 int handle_rule_add(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: rule_add <args>\n");
@@ -1522,6 +1553,8 @@ int handle_rule_add(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
+/*H001*/
 int handle_rule_delete(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: rule_delete <args>\n");
@@ -1618,6 +1651,7 @@ int handle_tunnel_add_ip4ip6(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_get_stats(int argc, char *argv[]) {
     if (argc != 4) {
         printf("Usage: interface_get_stats <if_name> <stats_mask>\n");
@@ -1647,6 +1681,7 @@ int handle_interface_get_stats(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_neighbour_get_list(int argc, char *argv[]) {
     if (argc > 4) {
         printf("Usage: neighbour_get_list [<mac>] [<if_name>]\n");
@@ -1701,6 +1736,7 @@ int handle_neighbour_get_list(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_bridge_get_info(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: bridge_get_info <bridge_name>\n");
@@ -1774,6 +1810,7 @@ int handle_bridge_get_info(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_bridge_free_info(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         log_to_file("Usage: bridge_free_info <bridge_name>");
@@ -1874,6 +1911,7 @@ int handle_addr_derive_broadcast(int argc, char *argv[]) {
 }
 
 
+/*C001*/
 int handle_interface_exist(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         printf("Usage: interface_exist <if_name>\n");
@@ -1910,6 +1948,7 @@ int handle_interface_exist(int argc, char *argv[]) {
     }
 }
 
+/*C001*/
 int handle_interface_set_flags(int argc, char *argv[]) {
     if (argc != 4 || argv[2] == NULL || argv[3] == NULL || strlen(argv[2]) == 0 || strlen(argv[3]) == 0) {
         printf("Usage: interface_set_flags <if_name> <flags>\n");
@@ -2042,6 +2081,7 @@ void parse_testcase(xmlNode *testcase_node, TestCase *test) {
     }
 }
 
+/*C002*/
 static int open_trusted_xml(const char *filename)
 {
     struct stat st;
@@ -2068,6 +2108,7 @@ static int open_trusted_xml(const char *filename)
     return fd;
 }
 
+/*C002*/
 int parse_xml(const char *filename) {
     int fd = open_trusted_xml(filename);
     if (fd < 0)
@@ -2144,6 +2185,8 @@ void print_testcases(TestGroup *groups, int num_groups) {
     }
 }
 
+/*H002*/
+/*H005*/
 int run_testcases(TestCase *tests, int num_tests) {
     int status = 0;
     for (int i = 0; i < num_tests; i++) {
@@ -2166,6 +2209,10 @@ int run_testcases(TestCase *tests, int num_tests) {
     return status;
 }
 
+/*C001*/
+/*C002*/
+/*H002*/
+/*H005*/
 int run_all_tests(int argc, char *argv[]) {
     printf("\n========== Starting Test Suite ==========\n");
     int status = 0;

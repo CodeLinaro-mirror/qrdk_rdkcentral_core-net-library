@@ -43,7 +43,10 @@ typedef enum {
         CNL_STATUS_FAILURE = -1
 } libnet_status;
 
+/*C001*/
 int cnl_ifname_valid(const char *name);
+/*C001*/
+/*H001*/
 int cnl_config_token_valid(const char *token);
 
 typedef enum {
