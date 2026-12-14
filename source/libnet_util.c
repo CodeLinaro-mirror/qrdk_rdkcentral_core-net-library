@@ -16,6 +16,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#define _GNU_SOURCE
+
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -26,7 +28,6 @@
 #include <stddef.h>
 #include <sys/types.h>
 #include <sys/stat.h>
-#include <pthread.h>
 #include <arpa/inet.h>
 
 #include <netlink/errno.h>
@@ -47,188 +48,58 @@ static int parse_unsigned_field(const char *input, unsigned long maximum,
                                 unsigned long *value);
 
 /*H004*/
-static pthread_once_t table_names_once = PTHREAD_ONCE_INIT;
-static pthread_mutex_t table_names_lock = PTHREAD_MUTEX_INITIALIZER;
-static int table_names_status;
-static int table_names_metadata_valid;
-static dev_t table_names_device;
-static ino_t table_names_inode;
-static off_t table_names_size;
-static struct timespec table_names_mtime;
-static struct timespec table_names_ctime;
-/*H004*/
-struct route_table_name {
-        unsigned int id;
-        char *name;
-        struct route_table_name *next;
-};
-static struct route_table_name *table_names;
-
-/*H004*/
-static void remember_table_names_metadata(void)
-{
-        struct stat st;
-
-        if (stat("/etc/iproute2/rt_tables", &st) != 0) {
-                table_names_metadata_valid = 0;
-                return;
-        }
-        table_names_device = st.st_dev;
-        table_names_inode = st.st_ino;
-        table_names_size = st.st_size;
-        table_names_mtime = st.st_mtim;
-        table_names_ctime = st.st_ctim;
-        table_names_metadata_valid = 1;
-}
-
-/*H004*/
-static int table_names_file_changed(void)
-{
-        struct stat st;
-
-        if (stat("/etc/iproute2/rt_tables", &st) != 0)
-                return table_names_metadata_valid;
-        return !table_names_metadata_valid ||
-               st.st_dev != table_names_device ||
-               st.st_ino != table_names_inode ||
-               st.st_size != table_names_size ||
-               st.st_mtim.tv_sec != table_names_mtime.tv_sec ||
-               st.st_mtim.tv_nsec != table_names_mtime.tv_nsec ||
-               st.st_ctim.tv_sec != table_names_ctime.tv_sec ||
-               st.st_ctim.tv_nsec != table_names_ctime.tv_nsec;
-}
-
-/*H004*/
-static void load_table_names(void)
-{
-        struct route_table_name *new_names = NULL;
-        struct route_table_name *entry;
-        char *line = NULL;
-        size_t line_capacity = 0;
-        FILE *file;
-
-        remember_table_names_metadata();
-        file = fopen("/etc/iproute2/rt_tables", "r");
-        if (file == NULL) {
-                table_names_status = -1;
-                goto REPLACE;
-        }
-
-        while (getline(&line, &line_capacity, file) >= 0) {
-                unsigned long id;
-                char *comment = strchr(line, '#');
-                char name[128];
-                char *end;
-                char *name_start;
-                char *name_end;
-                size_t name_length;
-
-                if (comment != NULL)
-                        *comment = '\0';
-                errno = 0;
-                id = strtoul(line, &end, 0);
-                if (line == end || errno == ERANGE ||
-                    id > UINT32_MAX)
-                        continue;
-                name_start = end;
-                while (isspace((unsigned char)*name_start))
-                        name_start++;
-                name_end = name_start;
-                while (*name_end != '\0' &&
-                       !isspace((unsigned char)*name_end))
-                        name_end++;
-                name_length = (size_t)(name_end - name_start);
-                if (name_length == 0 || name_length >= sizeof(name))
-                        continue;
-                while (isspace((unsigned char)*name_end))
-                        name_end++;
-                if (*name_end != '\0')
-                        continue;
-                memcpy(name, name_start, name_length);
-                name[name_length] = '\0';
-                entry = calloc(1, sizeof(*entry));
-                if (entry == NULL) {
-                        goto LOAD_FAILED;
-                }
-                entry->id = (unsigned int)id;
-                entry->name = strdup(name);
-                if (entry->name == NULL) {
-                        free(entry);
-                        goto LOAD_FAILED;
-                }
-                entry->next = new_names;
-                new_names = entry;
-        }
-        if (!feof(file))
-                goto LOAD_FAILED;
-        free(line);
-        fclose(file);
-        table_names_status = 0;
-        goto REPLACE;
-
-LOAD_FAILED:
-        free(line);
-        fclose(file);
-        table_names_status = -1;
-        while (new_names != NULL) {
-                entry = new_names;
-                new_names = entry->next;
-                free(entry->name);
-                free(entry);
-        }
-
-REPLACE:
-        while (table_names != NULL) {
-                entry = table_names;
-                table_names = entry->next;
-                free(entry->name);
-                free(entry);
-        }
-        table_names = new_names;
-        if (table_names_status < 0)
-                CNL_LOG_ERROR("Failed to read /etc/iproute2/rt_tables\n");
-}
-
-/*H004*/
 int libnet_route_table_id(const char *name)
 {
-        int cancel_state = PTHREAD_CANCEL_ENABLE;
+        char *line = NULL;
+        size_t line_capacity = 0;
+        unsigned long numeric_value;
         int table_id = -1;
-        struct route_table_name *entry;
-        int ret = pthread_mutex_lock(&table_names_lock);
+        FILE *file;
 
-        if (ret != 0) {
-                CNL_LOG_ERROR("Failed to lock route table names: %s\n",
-                              strerror(ret));
+        if (name == NULL || name[0] == '\0')
+                return -1;
+        if (parse_unsigned_field(name, UINT32_MAX, &numeric_value) == 0) {
+                if (numeric_value <= INT_MAX)
+                        return (int)numeric_value;
                 return -1;
         }
-        ret = pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancel_state);
-        if (ret != 0)
-                CNL_LOG_ERROR("Failed to disable cancellation: %s\n",
-                              strerror(ret));
-        ret = pthread_once(&table_names_once, load_table_names);
-        if (ret != 0) {
-                CNL_LOG_ERROR("Failed to initialize route table names: %s\n",
-                              strerror(ret));
-        }
-        if (table_names_file_changed() ||
-            (table_names_status < 0 && table_names_metadata_valid))
-                load_table_names();
-        {
-                unsigned long numeric_value;
-                if (parse_unsigned_field(name, UINT32_MAX, &numeric_value) == 0 &&
-                    numeric_value <= INT_MAX)
-                        table_id = (int)numeric_value;
-        }
-        if (table_id < 0) {
-                for (entry = table_names; entry != NULL; entry = entry->next) {
-                        if (strcasecmp(entry->name, name) == 0) {
-                                if (entry->id <= INT_MAX)
-                                        table_id = (int)entry->id;
+
+        file = fopen("/etc/iproute2/rt_tables", "r");
+        if (file != NULL) {
+                while (getline(&line, &line_capacity, file) >= 0) {
+                        char *comment = strchr(line, '#');
+                        char *end;
+                        char *alias;
+                        unsigned long id;
+                        size_t alias_length;
+
+                        if (comment != NULL)
+                                *comment = '\0';
+                        errno = 0;
+                        id = strtoul(line, &end, 0);
+                        if (line == end || errno == ERANGE || id > UINT32_MAX)
+                                continue;
+                        while (isspace((unsigned char)*end))
+                                end++;
+                        alias = end;
+                        while (*end != '\0' && !isspace((unsigned char)*end))
+                                end++;
+                        alias_length = (size_t)(end - alias);
+                        if (alias_length == 0 || alias_length >= IP_ARG_SIZE)
+                                continue;
+                        while (isspace((unsigned char)*end))
+                                end++;
+                        if (*end == '\0' && alias_length == strlen(name) &&
+                            strncasecmp(alias, name, alias_length) == 0 &&
+                            id <= INT_MAX) {
+                                table_id = (int)id;
                                 break;
                         }
                 }
+                free(line);
+                fclose(file);
         }
+
         if (table_id < 0) {
                 if (strcasecmp(name, "unspec") == 0 ||
                     strcasecmp(name, "all") == 0)
@@ -242,11 +113,6 @@ int libnet_route_table_id(const char *name)
                 else if (strcasecmp(name, "local") == 0)
                         table_id = 255;
         }
-        ret = pthread_mutex_unlock(&table_names_lock);
-        if (ret != 0)
-                CNL_LOG_ERROR("Failed to unlock route table names: %s\n",
-                              strerror(ret));
-        pthread_setcancelstate(cancel_state, NULL);
         return table_id;
 }
 
