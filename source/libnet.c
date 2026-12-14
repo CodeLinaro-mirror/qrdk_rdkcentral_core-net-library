@@ -38,6 +38,7 @@ struct neighbour_cb_data {
         struct neighbour_info *neigh_info;
         struct nl_sock *sock;
         int af_filter;                     // Address family filter: 0 for no filter, or AF_INET/AF_INET6.
+        int failed;
     };
 
 FILE *libnet_flog = NULL;
@@ -93,7 +94,6 @@ libnet_status file_read(const char *file_name, char *buf, size_t count)
         FILE *fp;
         libnet_status err = CNL_STATUS_FAILURE;
         size_t read_count;
-        char *newline;
         errno_t rc;
 
         if (file_name == NULL || buf == NULL || count == 0)
@@ -111,16 +111,7 @@ libnet_status file_read(const char *file_name, char *buf, size_t count)
                 fclose(fp);
                 return err;
         }
-        newline = memchr(buf, '\n', read_count);
-        if (newline != NULL) {
-                *newline = '\0';
-                err = CNL_STATUS_SUCCESS;
-        } else if (read_count < count) {
-                buf[read_count] = '\0';
-                err = CNL_STATUS_SUCCESS;
-        } else {
-                CNL_LOG_ERROR("Read buffer is too small for %s\n", file_name);
-        }
+        err = CNL_STATUS_SUCCESS;
         fclose(fp);
 
         return err;
@@ -749,6 +740,7 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
         if (mac == NULL || size < 18)
                 return CNL_STATUS_FAILURE;
         char file_name[64] = {0};
+        char raw_mac[64] = {0};
         libnet_status err = CNL_STATUS_FAILURE;
         errno_t rc;
 
@@ -758,11 +750,17 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
                 return CNL_STATUS_FAILURE;
         }
 
-        err = file_read(file_name, mac, size);
-        if (err != CNL_STATUS_FAILURE) {
-                char *newline = strchr(mac, '\n');
+        err = file_read(file_name, raw_mac, sizeof(raw_mac) - 1);
+        if (err == CNL_STATUS_SUCCESS) {
+                char *newline = strchr(raw_mac, '\n');
                 if (newline != NULL)
                         *newline = '\0';
+                if (strlen(raw_mac) != 17) {
+                        CNL_LOG_ERROR("Invalid MAC address read from %s\n", file_name);
+                        return CNL_STATUS_FAILURE;
+                }
+                if (snprintf(mac, size, "%s", raw_mac) < 0)
+                        return CNL_STATUS_FAILURE;
         }
         return err;
 }
@@ -1215,7 +1213,7 @@ libnet_status route_add(char *args)
         char *str = strdup(args);
         char *token;
         char *saveptr;
-        char nexthop[64]={0};
+        char nexthop[128]={0};
         char metric[64]={0};
 
         sock = libnet_alloc_socket();
@@ -1412,7 +1410,7 @@ libnet_status route_delete(char *args)
         char *str = strdup(args);
         char *token;
         char *saveptr;
-        char nexthop[64]={0};
+        char nexthop[128]={0};
         char metric[64]={0};
 
         sock = libnet_alloc_socket();
@@ -2409,6 +2407,7 @@ static void neighbour_get_cb(struct nl_object *match, void *arg)
                 if (!new_neigh_arr) {
                         // Log the error and abort processing this neighbor.
                         CNL_LOG_ERROR("Memory allocation error while expanding neighbor array\n");
+                        cb_data->failed = 1;
                         return;
                 }
                 // Optionally initialize the new memory to zero.
@@ -2421,6 +2420,7 @@ static void neighbour_get_cb(struct nl_object *match, void *arg)
         neigh_info->neigh_arr[neigh_info->neigh_count].local = strdup(buf);
         if (neigh_info->neigh_arr[neigh_info->neigh_count].local == NULL) {
                 CNL_LOG_ERROR("Unable to copy neighbour address\n");
+                cb_data->failed = 1;
                 return;
         }
 
@@ -2430,6 +2430,7 @@ static void neighbour_get_cb(struct nl_object *match, void *arg)
                 CNL_LOG_ERROR("Unable to copy neighbour MAC\n");
                 free(neigh_info->neigh_arr[neigh_info->neigh_count].local);
                 neigh_info->neigh_arr[neigh_info->neigh_count].local = NULL;
+                cb_data->failed = 1;
                 return;
         }
 
@@ -2444,13 +2445,33 @@ static void neighbour_get_cb(struct nl_object *match, void *arg)
                 free(neigh_info->neigh_arr[neigh_info->neigh_count].mac);
                 neigh_info->neigh_arr[neigh_info->neigh_count].local = NULL;
                 neigh_info->neigh_arr[neigh_info->neigh_count].mac = NULL;
+                cb_data->failed = 1;
                 return;
         }
         struct rtnl_link *link = rtnl_link_get(link_cache, ifindex);
-        if (link) {
-                const char *ifname = rtnl_link_get_name(link);
-                neigh_info->neigh_arr[neigh_info->neigh_count].ifname = strdup(ifname);
-                rtnl_link_put(link);
+        if (link == NULL) {
+                CNL_LOG_ERROR("Unable to resolve neighbour interface %d\n", ifindex);
+                nl_cache_free(link_cache);
+                free(neigh_info->neigh_arr[neigh_info->neigh_count].local);
+                free(neigh_info->neigh_arr[neigh_info->neigh_count].mac);
+                neigh_info->neigh_arr[neigh_info->neigh_count].local = NULL;
+                neigh_info->neigh_arr[neigh_info->neigh_count].mac = NULL;
+                cb_data->failed = 1;
+                return;
+        }
+        const char *ifname = rtnl_link_get_name(link);
+        neigh_info->neigh_arr[neigh_info->neigh_count].ifname =
+                ifname == NULL ? NULL : strdup(ifname);
+        rtnl_link_put(link);
+        if (neigh_info->neigh_arr[neigh_info->neigh_count].ifname == NULL) {
+                CNL_LOG_ERROR("Unable to copy neighbour interface name\n");
+                nl_cache_free(link_cache);
+                free(neigh_info->neigh_arr[neigh_info->neigh_count].local);
+                free(neigh_info->neigh_arr[neigh_info->neigh_count].mac);
+                neigh_info->neigh_arr[neigh_info->neigh_count].local = NULL;
+                neigh_info->neigh_arr[neigh_info->neigh_count].mac = NULL;
+                cb_data->failed = 1;
+                return;
         }
         nl_cache_free(link_cache); // Ensure cache is freed
 
@@ -2550,12 +2571,19 @@ libnet_status neighbour_get_list(struct neighbour_info *arr, char *mac, char *if
                     CNL_LOG_ERROR("Invalid interface name: %s\n", if_name);
                 }
         }
-        struct neighbour_cb_data cb_data = { .neigh_info = arr, .sock = sock, .af_filter = af_filter };
+        struct neighbour_cb_data cb_data = {
+                .neigh_info = arr,
+                .sock = sock,
+                .af_filter = af_filter,
+                .failed = 0
+        };
 
         nl_cache_foreach_filter(neigh_cache, OBJ_CAST(neigh),
                                 neighbour_get_cb, (void *)&cb_data);
         if (nl_mac_addr)
                 nl_addr_put(nl_mac_addr);
+        if (cb_data.failed)
+                goto FREE_NEIGH_OBJECT;
         err = CNL_STATUS_SUCCESS;
 FREE_NEIGH_OBJECT:
         rtnl_neigh_put(neigh);

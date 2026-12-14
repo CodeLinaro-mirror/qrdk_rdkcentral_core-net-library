@@ -104,6 +104,39 @@ void setNamespaceVars()
     }
 }
 
+TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
+{
+    char output[IP_ARG_SIZE] = {0};
+
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "default dev %s metric %lu", "eth0", 10UL), 0);
+    EXPECT_STREQ("default dev eth0 metric 10", output);
+
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "priority %05u table %zu", 10U,
+                                static_cast<size_t>(100)), 0);
+    EXPECT_STREQ("priority 00010 table 100", output);
+}
+
+TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)
+{
+    char output[IP_ARG_SIZE] = "unchanged";
+
+    EXPECT_LT(cnl_config_format(output, sizeof(output), "dev %s", "lo;true"), 0);
+    EXPECT_STREQ("", output);
+}
+
+TEST(InterfaceNameRegressionTest, PreservesKernelValidNames)
+{
+    EXPECT_TRUE(cnl_ifname_valid("_uplink"));
+    EXPECT_TRUE(cnl_ifname_valid("br..0"));
+    EXPECT_TRUE(cnl_ifname_valid("eth;0"));
+    EXPECT_FALSE(cnl_ifname_valid("."));
+    EXPECT_FALSE(cnl_ifname_valid(".."));
+    EXPECT_FALSE(cnl_ifname_valid("bad/name"));
+    EXPECT_FALSE(cnl_ifname_valid("bad:name"));
+}
+
 // ------------------------------ //
 // ----- TEST HELPER START ------ //
 // ------------------------------ //
@@ -681,6 +714,22 @@ TEST_F(InterfaceTestSuite, InterfaceGetMacFail)
     ASSERT_NE(0, interface_get_mac(interfaceName.c_str(), mac, sz));
 }
 
+TEST(FileReadRegressionTest, PreservesByteCountedReads)
+{
+    const char contents[] = {'a', '\n', 'b', 'c'};
+    char output[4] = {0};
+    FILE *file = fopen(testNS::tmpFile.c_str(), "wb");
+
+    ASSERT_NE(nullptr, file);
+    ASSERT_EQ(sizeof(contents), fwrite(contents, 1, sizeof(contents), file));
+    ASSERT_EQ(0, fclose(file));
+
+    EXPECT_EQ(CNL_STATUS_SUCCESS,
+              file_read(testNS::tmpFile.c_str(), output, sizeof(output)));
+    EXPECT_EQ(0, memcmp(contents, output, sizeof(contents)));
+    EXPECT_EQ(0, remove(testNS::tmpFile.c_str()));
+}
+
 TEST_F(InterfaceTestSuite, InterfaceSetMac)
 {
     std::string interfaceName = testNS::ephimeralInterfaceName;
@@ -823,6 +872,33 @@ TEST_F(InterfaceTestSuite, InterfaceGetIpNull)
     std::string interfaceName = "invalid0";
 
     EXPECT_EQ(NULL, interface_get_ip(interfaceName.c_str()));
+}
+
+TEST_F(InterfaceTestSuite, InterfaceGetIpR)
+{
+    const std::string interfaceName = testNS::ephimeralInterfaceName;
+    char first[INET_ADDRSTRLEN] = {0};
+    char second[INET_ADDRSTRLEN] = {0};
+    char small[1] = {'x'};
+    char missing[INET_ADDRSTRLEN] = "unchanged";
+
+    ASSERT_EQ(CNL_STATUS_SUCCESS,
+              interface_get_ip_r(interfaceName.c_str(), first, sizeof(first)));
+    ASSERT_STRNE("", first);
+    const std::string retained = first;
+
+    ASSERT_EQ(CNL_STATUS_SUCCESS,
+              interface_get_ip_r("lo", second, sizeof(second)));
+    EXPECT_EQ(retained, first);
+
+    EXPECT_EQ(CNL_STATUS_FAILURE,
+              interface_get_ip_r(interfaceName.c_str(), NULL, 0));
+    EXPECT_EQ(CNL_STATUS_FAILURE,
+              interface_get_ip_r(interfaceName.c_str(), small, sizeof(small)));
+    EXPECT_EQ('\0', small[0]);
+    EXPECT_EQ(CNL_STATUS_FAILURE,
+              interface_get_ip_r("invalid0", missing, sizeof(missing)));
+    EXPECT_STREQ("", missing);
 }
 
 TEST_F(InterfaceTestSuite, InterfaceSetIp)
