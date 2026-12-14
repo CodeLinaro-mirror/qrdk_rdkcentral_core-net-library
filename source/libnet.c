@@ -1588,6 +1588,7 @@ FREE_SOCKET:
  *
  * Add policy routing table entry
  */
+/*H004*/
 libnet_status rule_add(char *args)
 {
         CNL_LOG_INFO("Entering with args: '%s'\n", args);
@@ -1767,6 +1768,7 @@ static void rule_delete_cb(struct nl_object *obj, void *arg)
  *
  * Remove policy routing table entry
  */
+/*H004*/
 libnet_status rule_delete(char *args)
 {
         CNL_LOG_INFO("Entering with args: '%s'\n", args);

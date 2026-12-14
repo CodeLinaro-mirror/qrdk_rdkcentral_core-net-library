@@ -978,6 +978,7 @@ int handle_interface_status(int argc, char *argv[]) {
 }
 
 /*C001*/
+/*H008*/
 int handle_interface_get_ip(int argc, char *argv[]) {
     if (argc != 3 || argv[2] == NULL || strlen(argv[2]) == 0) {
         log_to_file("Usage: interface_get_ip <if_name>");

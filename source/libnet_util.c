@@ -39,10 +39,12 @@
 
 /************** Common helpers ******************/
 
+/*H004*/
 static pthread_once_t table_names_once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t table_names_lock = PTHREAD_MUTEX_INITIALIZER;
 static int table_names_status;
 
+/*H004*/
 static void load_table_names(void)
 {
         table_names_status =
@@ -51,6 +53,7 @@ static void load_table_names(void)
                 CNL_LOG_ERROR("Failed to read /etc/iproute2/rt_tables\n");
 }
 
+/*H004*/
 int libnet_route_table_id(const char *name)
 {
         int table_id = -1;
@@ -852,6 +855,7 @@ FREE_ADDR:
  * table on the route via rtnl_route_set_table.
  */
 /*H001*/
+/*H004*/
 int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
 {
         unsigned long numeric_val;
