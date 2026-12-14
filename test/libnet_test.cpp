@@ -144,6 +144,9 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
     EXPECT_LT(cnl_config_format(output, sizeof(output),
                                 "default dev lo%c metric %u", '\0', 10U), 0);
     EXPECT_STREQ("", output);
+    EXPECT_LT(cnl_config_format(output, sizeof(output),
+                                "default dev lo%c metric %u", 256, 10U), 0);
+    EXPECT_STREQ("", output);
 }
 
 /*H001*/
@@ -804,6 +807,25 @@ TEST_F(InterfaceTestSuite, InterfaceGetMacFail)
 }
 
 /*H007*/
+TEST_F(InterfaceTestSuite, InterfaceGetMacBufferBoundary)
+{
+    const std::string interfaceName = testNS::testInterfaceName;
+    char exact[18] = {0};
+    char undersized[17] = "unchanged";
+    const std::string expected = interfaceGetMacSystemCommand(interfaceName);
+
+    ASSERT_EQ(CNL_STATUS_SUCCESS,
+              interface_get_mac(interfaceName.c_str(), exact, sizeof(exact)));
+    EXPECT_STREQ(expected.c_str(), exact);
+    EXPECT_EQ(CNL_STATUS_FAILURE,
+              interface_get_mac(interfaceName.c_str(), undersized,
+                                sizeof(undersized)));
+    EXPECT_EQ('\0', undersized[0]);
+    EXPECT_EQ(CNL_STATUS_FAILURE,
+              interface_get_mac(interfaceName.c_str(), nullptr, sizeof(exact)));
+}
+
+/*H007*/
 TEST(FileReadRegressionTest, PreservesByteCountedReads)
 {
     const char contents[] = {'a', '\n', 'b', 'c'};
@@ -834,6 +856,21 @@ TEST(FileReadRegressionTest, PreservesByteCountedReads)
     EXPECT_EQ(CNL_STATUS_SUCCESS, result);
     EXPECT_EQ(0, memcmp(contents, output, sizeof(contents)));
     EXPECT_EQ(0, unlink_result);
+
+    char empty_path[] = "/tmp/libnet-file-empty-XXXXXX";
+    int empty_fd = mkstemp(empty_path);
+    ASSERT_GE(empty_fd, 0);
+    ASSERT_EQ(0, close(empty_fd));
+    char empty_output[1] = {1};
+    EXPECT_EQ(CNL_STATUS_FAILURE,
+              file_read(empty_path, empty_output, sizeof(empty_output)));
+    EXPECT_EQ(1, empty_output[0]);
+    EXPECT_EQ(0, unlink(empty_path));
+
+    char directory_output[1] = {1};
+    EXPECT_EQ(CNL_STATUS_FAILURE,
+              file_read("/tmp", directory_output, sizeof(directory_output)));
+    EXPECT_EQ(1, directory_output[0]);
 }
 
 TEST_F(InterfaceTestSuite, InterfaceSetMac)

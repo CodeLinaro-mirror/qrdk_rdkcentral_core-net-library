@@ -24,7 +24,8 @@ ACLOCAL_AMFLAGS = -I m4
 bin_PROGRAMS = libnet_gtest.bin
 
 bin_PROGRAMS += table_names_runtime_test.bin
-dist_noinst_DATA = table_names_runtime_test.sh
+dist_noinst_DATA = table_names_runtime_test.sh \
+                   neighbour_failure_runtime_test.sh
 
 table_names_runtime_test_bin_CPPFLAGS = -I${top_srcdir}/source \
                                        -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/ccsp \
@@ -32,6 +33,11 @@ table_names_runtime_test_bin_CPPFLAGS = -I${top_srcdir}/source \
 table_names_runtime_test_bin_SOURCES = table_names_runtime_test.c
 table_names_runtime_test_bin_LDFLAGS = -pthread
 table_names_runtime_test_bin_LDADD = ${top_builddir}/source/libnet.la
+
+check_LTLIBRARIES = libfail_neighbour_alloc.la
+libfail_neighbour_alloc_la_SOURCES = fail_neighbour_alloc.c
+libfail_neighbour_alloc_la_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/libnl3
+libfail_neighbour_alloc_la_LDFLAGS = -module -avoid-version -ldl
 
 libnet_gtest_bin_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/gtest \
                             -I${top_srcdir}/gtest/include \
