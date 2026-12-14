@@ -116,6 +116,15 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
                                 "priority %05u table %zu", 10U,
                                 static_cast<size_t>(100)), 0);
     EXPECT_STREQ("priority 00010 table 100", output);
+
+    char short_name[] = {'e', 't', 'h'};
+    EXPECT_GT(cnl_config_format(output, sizeof(output), "dev %.3s",
+                                short_name), 0);
+    EXPECT_STREQ("dev eth", output);
+
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "dev %s 192.0.2.1/24", "eth;0"), 0);
+    EXPECT_STREQ("dev eth;0 192.0.2.1/24", output);
 }
 
 TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)

@@ -57,10 +57,54 @@ static int parse_unsigned_field(const char *input, unsigned long maximum,
         return 0;
 }
 
+static int config_string_is_ifname(const char *format, const char *percent)
+{
+        const char *end = percent;
+        const char *start;
+        size_t length;
+
+        while (end > format && isspace((unsigned char)end[-1]))
+                end--;
+        start = end;
+        while (start > format && !isspace((unsigned char)start[-1]))
+                start--;
+        length = (size_t)(end - start);
+        return (length == 3 && strncmp(start, "dev", 3) == 0) ||
+               (length == 3 && strncmp(start, "iif", 3) == 0) ||
+               (length == 3 && strncmp(start, "oif", 3) == 0);
+}
+
+static int config_string_valid(const char *format, const char *percent,
+                               const char *value, int precision)
+{
+        char bounded[IP_ARG_SIZE] = {0};
+        size_t i = 0;
+        size_t limit = precision >= 0 && precision < (int)sizeof(bounded) ?
+                       (size_t)precision : sizeof(bounded) - 1;
+
+        if (value == NULL)
+                return 0;
+        while (i < limit && value[i] != '\0') {
+                bounded[i] = value[i];
+                i++;
+        }
+        if (precision < 0 && i == sizeof(bounded) - 1 &&
+            value[i] != '\0')
+                return 0;
+        if (precision >= 0 && (size_t)precision >= sizeof(bounded) &&
+            i == sizeof(bounded) - 1 && value[i] != '\0')
+                return 0;
+        if (config_string_is_ifname(format, percent))
+                return cnl_ifname_valid(bounded);
+        return cnl_config_token_valid(bounded);
+}
+
 static int config_fields_valid(const char *format, va_list args)
 {
         const char *p;
         int length;
+        int precision;
+        const char *percent;
 
         for (p = format; *p != '\0'; p++) {
                 if (*p != '%')
@@ -68,6 +112,7 @@ static int config_fields_valid(const char *format, va_list args)
                 p++;
                 if (*p == '%')
                         continue;
+                percent = p - 1;
                 while (*p != '\0' && strchr("-+ #0", *p) != NULL)
                         p++;
                 if (*p == '*') {
@@ -77,14 +122,21 @@ static int config_fields_valid(const char *format, va_list args)
                         while (isdigit((unsigned char)*p))
                                 p++;
                 }
+                precision = -1;
                 if (*p == '.') {
                         p++;
+                        precision = 0;
                         if (*p == '*') {
-                                (void)va_arg(args, int);
+                                precision = va_arg(args, int);
                                 p++;
                         } else {
-                                while (isdigit((unsigned char)*p))
+                                while (isdigit((unsigned char)*p)) {
+                                        int digit = *p - '0';
+                                        precision = precision <= IP_ARG_SIZE ?
+                                                precision * 10 + digit :
+                                                precision;
                                         p++;
+                                }
                         }
                 }
                 length = 0;
@@ -111,7 +163,9 @@ static int config_fields_valid(const char *format, va_list args)
 
                 if (*p == 's') {
                         if (length != 0 ||
-                            !cnl_config_token_valid(va_arg(args, const char *)))
+                            !config_string_valid(format, percent,
+                                                 va_arg(args, const char *),
+                                                 precision))
                                 return 0;
                 } else if (*p == 'c') {
                         if (length != 0)
