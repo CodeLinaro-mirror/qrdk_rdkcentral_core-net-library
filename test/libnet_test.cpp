@@ -144,6 +144,14 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
     EXPECT_LT(cnl_config_format(output, sizeof(output),
                                 "default dev lo%c metric %u", 256, 10U), 0);
     EXPECT_STREQ("", output);
+
+    char exact[7] = "bad";
+    char too_small[6] = "bad";
+    EXPECT_EQ(6, cnl_config_format(exact, sizeof(exact), "dev %s", "lo"));
+    EXPECT_STREQ("dev lo", exact);
+    EXPECT_LT(cnl_config_format(too_small, sizeof(too_small), "dev %s", "lo"),
+              0);
+    EXPECT_EQ('\0', too_small[0]);
 }
 
 /*H001*/
