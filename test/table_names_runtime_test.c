@@ -1,3 +1,4 @@
+#undef NDEBUG
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -56,6 +57,7 @@ int main(void)
         "-4 198.51.100.0/32 type blackhole table HIGH004";
     char rule_args[] =
         "-4 from 198.51.100.1/32 table high004 prio 12345";
+    char long_comment[320];
     int i;
 
     assert(libnet_route_table_id("main") == 254);
@@ -80,6 +82,13 @@ int main(void)
     assert(libnet_route_table_id("late004") == 101);
     assert(libnet_route_table_id("main") == 254);
     assert(libnet_route_table_id("compat") == 252);
+
+    memset(long_comment, ' ', sizeof(long_comment));
+    long_comment[0] = '#';
+    memcpy(long_comment + 280, "300 fragment_alias\n", 20);
+    long_comment[280 + 20] = '\0';
+    rewrite_names(long_comment);
+    assert(libnet_route_table_id("fragment_alias") == -1);
 
     rewrite_names("254 main\n252 compat\n");
     assert(libnet_route_table_id("high004") == -1);

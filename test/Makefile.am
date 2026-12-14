@@ -24,6 +24,7 @@ ACLOCAL_AMFLAGS = -I m4
 bin_PROGRAMS = libnet_gtest.bin
 
 bin_PROGRAMS += table_names_runtime_test.bin
+dist_noinst_DATA = table_names_runtime_test.sh
 
 table_names_runtime_test_bin_CPPFLAGS = -I${top_srcdir}/source \
                                        -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/ccsp \

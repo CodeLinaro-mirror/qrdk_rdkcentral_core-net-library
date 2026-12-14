@@ -115,6 +115,15 @@ static void load_table_names(void)
                 char name[128];
                 char *end;
 
+                if (strchr(line, '\n') == NULL &&
+                    strlen(line) == sizeof(line) - 1) {
+                        int character;
+
+                        while ((character = fgetc(file)) != '\n' &&
+                               character != EOF) {
+                        }
+                        continue;
+                }
                 if (comment != NULL)
                         *comment = '\0';
                 errno = 0;
