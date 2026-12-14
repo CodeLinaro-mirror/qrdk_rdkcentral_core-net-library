@@ -1024,6 +1024,27 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
         table_name[name_length] = '\0';
 
         if (parse_unsigned_field(table_name, UINT32_MAX, &numeric_val) != 0) {
+                const char *scan = table_name;
+                int numeric_looking = 1;
+
+                if (*scan == '+' || *scan == '-')
+                        scan++;
+                if (scan[0] == '0' &&
+                    (scan[1] == 'x' || scan[1] == 'X')) {
+                        scan += 2;
+                        while (isxdigit((unsigned char)*scan))
+                                scan++;
+                } else {
+                        while (isdigit((unsigned char)*scan))
+                                scan++;
+                }
+                numeric_looking = *scan == '\0';
+                if (numeric_looking) {
+                        CNL_LOG_ERROR("Table ID %s is out of range\n",
+                                      table_name);
+                        return EINVAL;
+                }
+
                 named_table_id = rtnl_route_str2table(table_name);
                 if (named_table_id < 0) {
                         if (rt_tables_loaded == 0) {
