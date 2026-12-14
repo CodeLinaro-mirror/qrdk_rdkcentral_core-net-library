@@ -104,6 +104,39 @@ void setNamespaceVars()
     }
 }
 
+TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
+{
+    char output[IP_ARG_SIZE] = {0};
+
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "default dev %s metric %lu", "eth0", 10UL), 0);
+    EXPECT_STREQ("default dev eth0 metric 10", output);
+
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "priority %05u table %zu", 10U,
+                                static_cast<size_t>(100)), 0);
+    EXPECT_STREQ("priority 00010 table 100", output);
+}
+
+TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)
+{
+    char output[IP_ARG_SIZE] = "unchanged";
+
+    EXPECT_LT(cnl_config_format(output, sizeof(output), "dev %s", "lo;true"), 0);
+    EXPECT_STREQ("", output);
+}
+
+TEST(InterfaceNameRegressionTest, PreservesKernelValidNames)
+{
+    EXPECT_TRUE(cnl_ifname_valid("_uplink"));
+    EXPECT_TRUE(cnl_ifname_valid("br..0"));
+    EXPECT_TRUE(cnl_ifname_valid("eth;0"));
+    EXPECT_FALSE(cnl_ifname_valid("."));
+    EXPECT_FALSE(cnl_ifname_valid(".."));
+    EXPECT_FALSE(cnl_ifname_valid("bad/name"));
+    EXPECT_FALSE(cnl_ifname_valid("bad:name"));
+}
+
 // ------------------------------ //
 // ----- TEST HELPER START ------ //
 // ------------------------------ //

@@ -21,6 +21,8 @@
 #include <ctype.h>
 #include <limits.h>
 #include <stdint.h>
+#include <stddef.h>
+#include <sys/types.h>
 #include <stdarg.h>
 #include <arpa/inet.h>
 
@@ -58,6 +60,7 @@ static int parse_unsigned_field(const char *input, unsigned long maximum,
 static int config_fields_valid(const char *format, va_list args)
 {
         const char *p;
+        int length;
 
         for (p = format; *p != '\0'; p++) {
                 if (*p != '%')
@@ -65,13 +68,113 @@ static int config_fields_valid(const char *format, va_list args)
                 p++;
                 if (*p == '%')
                         continue;
-                if (*p == 's') {
-                        if (!cnl_config_token_valid(va_arg(args, const char *)))
-                                return 0;
-                } else if (*p == 'd') {
+                while (*p != '\0' && strchr("-+ #0", *p) != NULL)
+                        p++;
+                if (*p == '*') {
                         (void)va_arg(args, int);
-                } else if (*p == 'u') {
-                        (void)va_arg(args, unsigned int);
+                        p++;
+                } else {
+                        while (isdigit((unsigned char)*p))
+                                p++;
+                }
+                if (*p == '.') {
+                        p++;
+                        if (*p == '*') {
+                                (void)va_arg(args, int);
+                                p++;
+                        } else {
+                                while (isdigit((unsigned char)*p))
+                                        p++;
+                        }
+                }
+                length = 0;
+                if (*p == 'l') {
+                        p++;
+                        length = 'l';
+                        if (*p == 'l') {
+                                p++;
+                                length = 'L';
+                        }
+                } else if (*p == 'h') {
+                        p++;
+                        length = 'h';
+                        if (*p == 'h') {
+                                p++;
+                                length = 'H';
+                        }
+                } else if (*p != '\0' && strchr("jzt", *p) != NULL) {
+                        length = *p++;
+                }
+
+                if (*p == 's') {
+                        if (length != 0 ||
+                            !cnl_config_token_valid(va_arg(args, const char *)))
+                                return 0;
+                } else if (*p == 'c') {
+                        if (length != 0)
+                                return 0;
+                        (void)va_arg(args, int);
+                } else if (*p == 'd' || *p == 'i') {
+                        switch (length) {
+                        case 0:
+                        case 'h':
+                        case 'H':
+                                (void)va_arg(args, int);
+                                break;
+                        case 'l':
+                                (void)va_arg(args, long);
+                                break;
+                        case 'L':
+                                (void)va_arg(args, long long);
+                                break;
+                        case 'j':
+                                (void)va_arg(args, intmax_t);
+                                break;
+                        case 'z':
+                                (void)va_arg(args, ssize_t);
+                                break;
+                        case 't':
+                                (void)va_arg(args, ptrdiff_t);
+                                break;
+                        default:
+                                return 0;
+                        }
+                } else if (*p == 'u' || *p == 'o' ||
+                           *p == 'x' || *p == 'X') {
+                        switch (length) {
+                        case 0:
+                        case 'h':
+                        case 'H':
+                                (void)va_arg(args, unsigned int);
+                                break;
+                        case 'l':
+                                (void)va_arg(args, unsigned long);
+                                break;
+                        case 'L':
+                                (void)va_arg(args, unsigned long long);
+                                break;
+                        case 'j':
+                                (void)va_arg(args, uintmax_t);
+                                break;
+                        case 'z':
+                        case 't':
+                                (void)va_arg(args, size_t);
+                                break;
+                        default:
+                                return 0;
+                        }
+                } else if (*p == 'p') {
+                        if (length != 0)
+                                return 0;
+                        (void)va_arg(args, void *);
+                } else if (*p == 'f' || *p == 'F' ||
+                           *p == 'e' || *p == 'E' ||
+                           *p == 'g' || *p == 'G' ||
+                           *p == 'a' || *p == 'A') {
+                        if (length == 0 || length == 'l')
+                                (void)va_arg(args, double);
+                        else
+                                return 0;
                 } else {
                         return 0;
                 }
@@ -846,11 +949,7 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
                 return EINVAL;
         }
 
-        if (parse_unsigned_field(str_start, INT_MAX, &numeric_val) != 0) {
-                if (isdigit((unsigned char)str_start[0])) {
-                        CNL_LOG_ERROR("Invalid table ID %s\n", str_start);
-                        return EINVAL;
-                }
+        if (parse_unsigned_field(str_start, UINT32_MAX, &numeric_val) != 0) {
                 table_id = rtnl_route_str2table(str_start);
                 if (table_id < 0) {
                         if (rt_tables_loaded == 0) {

@@ -1168,7 +1168,7 @@ libnet_status route_add(char *args)
         char *str = strdup(args);
         char *token;
         char *saveptr;
-        char nexthop[64]={0};
+        char nexthop[128]={0};
         char metric[64]={0};
 
         sock = libnet_alloc_socket();
@@ -1365,7 +1365,7 @@ libnet_status route_delete(char *args)
         char *str = strdup(args);
         char *token;
         char *saveptr;
-        char nexthop[64]={0};
+        char nexthop[128]={0};
         char metric[64]={0};
 
         sock = libnet_alloc_socket();
