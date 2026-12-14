@@ -104,6 +104,7 @@ void setNamespaceVars()
     }
 }
 
+/*H001*/
 TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
 {
     char output[IP_ARG_SIZE] = {0};
@@ -133,6 +134,7 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
     EXPECT_STREQ("", output);
 }
 
+/*H001*/
 TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)
 {
     char output[IP_ARG_SIZE] = "unchanged";
@@ -142,6 +144,7 @@ TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)
     EXPECT_STREQ("", output);
 }
 
+/*C001*/
 TEST(InterfaceNameRegressionTest, PreservesKernelValidNames)
 {
     EXPECT_TRUE(cnl_ifname_valid("_uplink"));

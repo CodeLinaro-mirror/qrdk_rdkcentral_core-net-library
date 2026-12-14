@@ -57,6 +57,7 @@ static int parse_unsigned_field(const char *input, unsigned long maximum,
         return 0;
 }
 
+/*H001*/
 static int config_string_is_ifname(const char *format, const char *percent)
 {
         const char *end = percent;
@@ -74,6 +75,7 @@ static int config_string_is_ifname(const char *format, const char *percent)
                (length == 3 && strncmp(start, "oif", 3) == 0);
 }
 
+/*H001*/
 static int config_string_valid(const char *format, const char *percent,
                                const char *value, int precision)
 {
@@ -99,6 +101,7 @@ static int config_string_valid(const char *format, const char *percent,
         return cnl_config_token_valid(bounded);
 }
 
+/*H001*/
 static int config_fields_valid(const char *format, va_list args)
 {
         const char *p;
