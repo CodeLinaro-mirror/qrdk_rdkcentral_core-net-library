@@ -1674,7 +1674,7 @@ int handle_addr_add(int argc, char *argv[]) {
             strncpy(preferred_lft, token, sizeof(preferred_lft) - 1);
             has_preferred_lft = 1;
         } else if (strcmp(token, "broadcast") == 0) {
-            token = strtok(NULL, " ");
+            (void)strtok(NULL, " ");
         } else if (ip_with_mask[0] == '\0') {
             normalize_address_token(token, ip_with_mask,
                                     sizeof(ip_with_mask));
