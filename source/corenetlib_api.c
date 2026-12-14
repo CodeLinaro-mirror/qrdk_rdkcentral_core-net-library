@@ -187,6 +187,9 @@ int validate_ip_address(const char *ip) {
     return 0; // Invalid IP address
 }
 
+static int execute_program(char *output, size_t output_size,
+                           const char *program, ...);
+
 /*C001*/
 static int cli_ifname_valid(const char *name)
 {
