@@ -122,7 +122,8 @@ static void load_table_names(void)
                         while ((character = fgetc(file)) != '\n' &&
                                character != EOF) {
                         }
-                        continue;
+                        if (comment == NULL)
+                                continue;
                 }
                 if (comment != NULL)
                         *comment = '\0';
@@ -189,6 +190,7 @@ REPLACE:
 /*H004*/
 int libnet_route_table_id(const char *name)
 {
+        int cancel_state = PTHREAD_CANCEL_ENABLE;
         int table_id = -1;
         struct route_table_name *entry;
         int ret = pthread_mutex_lock(&table_names_lock);
@@ -198,12 +200,17 @@ int libnet_route_table_id(const char *name)
                               strerror(ret));
                 return -1;
         }
+        ret = pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancel_state);
+        if (ret != 0)
+                CNL_LOG_ERROR("Failed to disable cancellation: %s\n",
+                              strerror(ret));
         ret = pthread_once(&table_names_once, load_table_names);
         if (ret != 0) {
                 CNL_LOG_ERROR("Failed to initialize route table names: %s\n",
                               strerror(ret));
         }
-        if (table_names_status < 0 || table_names_file_changed())
+        if (table_names_file_changed() ||
+            (table_names_status < 0 && table_names_metadata_valid))
                 load_table_names();
         {
                 unsigned long numeric_value;
@@ -237,6 +244,7 @@ int libnet_route_table_id(const char *name)
         if (ret != 0)
                 CNL_LOG_ERROR("Failed to unlock route table names: %s\n",
                               strerror(ret));
+        pthread_setcancelstate(cancel_state, NULL);
         return table_id;
 }
 

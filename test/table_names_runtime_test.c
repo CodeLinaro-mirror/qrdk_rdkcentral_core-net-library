@@ -13,6 +13,7 @@
 #define THREAD_COUNT 8
 
 static pthread_barrier_t barrier;
+static pthread_barrier_t cancel_barrier;
 
 static void rewrite_names(const char *contents)
 {
@@ -38,6 +39,27 @@ static void wait_for_phase(const char *path)
         usleep(10000);
 }
 
+static void write_slow_names(void)
+{
+    FILE *file = fopen("/etc/iproute2/rt_tables", "w");
+    int i;
+
+    assert(file != NULL);
+    for (i = 0; i < 20000; i++)
+        assert(fprintf(file, "%u table_%d\n", 10000U + (unsigned)i,
+                       i) >= 0);
+    assert(fclose(file) == 0);
+    usleep(10000);
+}
+
+static void *lookup_during_reload(void *arg)
+{
+    (void)arg;
+    pthread_barrier_wait(&cancel_barrier);
+    (void)libnet_route_table_id("table_19999");
+    return NULL;
+}
+
 static void *lookup_initial(void *arg)
 {
     int i;
@@ -53,6 +75,8 @@ static void *lookup_initial(void *arg)
 int main(void)
 {
     pthread_t threads[THREAD_COUNT];
+    pthread_t cancel_thread;
+    void *cancel_result = NULL;
     char route_args[] =
         "-4 198.51.100.0/32 type blackhole table HIGH004";
     char rule_args[] =
@@ -90,7 +114,26 @@ int main(void)
     rewrite_names(long_comment);
     assert(libnet_route_table_id("fragment_alias") == -1);
 
+    memset(long_comment, ' ', sizeof(long_comment));
+    memcpy(long_comment, "200 retained_alias #", 20);
+    long_comment[300] = '\n';
+    long_comment[301] = '\0';
+    rewrite_names(long_comment);
+    assert(libnet_route_table_id("retained_alias") == 200);
+
+    write_slow_names();
+    assert(pthread_barrier_init(&cancel_barrier, NULL, 2) == 0);
+    assert(pthread_create(&cancel_thread, NULL, lookup_during_reload, NULL) ==
+           0);
+    pthread_barrier_wait(&cancel_barrier);
+    usleep(1000);
+    assert(pthread_cancel(cancel_thread) == 0);
+    assert(pthread_join(cancel_thread, &cancel_result) == 0);
+    assert(cancel_result == PTHREAD_CANCELED || cancel_result == NULL);
+    pthread_barrier_destroy(&cancel_barrier);
+
     rewrite_names("254 main\n252 compat\n");
+    assert(libnet_route_table_id("main") == 254);
     assert(libnet_route_table_id("high004") == -1);
     assert(libnet_route_table_id("late004") == -1);
 

@@ -240,6 +240,32 @@ static int text_has_address(const char *text, const char *address)
 }
 
 /*C001*/
+static int normalize_address_token(const char *token, char *output,
+                                   size_t output_size)
+{
+    const char *suffix = "";
+    int written;
+
+    if (token == NULL || output == NULL || output_size == 0)
+        return 0;
+    if (strchr(token, '/') != NULL)
+        suffix = "";
+    else {
+        struct in_addr address4;
+        struct in6_addr address6;
+
+        if (inet_pton(AF_INET, token, &address4) == 1)
+            suffix = "/32";
+        else if (inet_pton(AF_INET6, token, &address6) == 1)
+            suffix = "/128";
+        else
+            return 0;
+    }
+    written = snprintf(output, output_size, "%s%s", token, suffix);
+    return written >= 0 && (size_t)written < output_size;
+}
+
+/*C001*/
 static int line_has_pair(const char *line, const char *name,
                          const char *value)
 {
@@ -1612,8 +1638,9 @@ int handle_addr_add(int argc, char *argv[]) {
         } else if (strcmp(token, "preferred_lft") == 0 && (token = strtok(NULL, " "))) {
             strncpy(preferred_lft, token, sizeof(preferred_lft) - 1);
             has_preferred_lft = 1;
-        } else if (strchr(token, '/') && ip_with_mask[0] == '\0') {
-            strncpy(ip_with_mask, token, sizeof(ip_with_mask) - 1);
+        } else if (ip_with_mask[0] == '\0') {
+            normalize_address_token(token, ip_with_mask,
+                                    sizeof(ip_with_mask));
         }
         token = strtok(NULL, " ");
     }
@@ -1713,8 +1740,9 @@ int handle_addr_delete(int argc, char *argv[]) {
         } else if (strcmp(token, "broadcast") == 0 && (token = strtok(NULL, " "))) {
             strncpy(broadcast, token, sizeof(broadcast) - 1);
             has_broadcast = 1;
-        } else if (strchr(token, '/') && ip_with_mask[0] == '\0') {
-            strncpy(ip_with_mask, token, sizeof(ip_with_mask) - 1);
+        } else if (ip_with_mask[0] == '\0') {
+            normalize_address_token(token, ip_with_mask,
+                                    sizeof(ip_with_mask));
         }
         token = strtok(NULL, " ");
     }
