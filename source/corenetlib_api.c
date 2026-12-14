@@ -193,22 +193,7 @@ static int execute_program(char *output, size_t output_size,
 /*C001*/
 static int cli_ifname_valid(const char *name)
 {
-    size_t i;
-    size_t length;
-
-    if (name == NULL)
-        return 0;
-    length = strlen(name);
-    if (length == 0 || length >= IFNAMSIZ ||
-        strstr(name, "..") != NULL ||
-        !isalnum((unsigned char)name[0]))
-        return 0;
-    for (i = 1; i < length; i++) {
-        unsigned char c = (unsigned char)name[i];
-        if (!isalnum(c) && c != '_' && c != '-' && c != '.' && c != ':')
-            return 0;
-    }
-    return 1;
+    return cnl_ifname_valid(name) && name[0] != '-';
 }
 
 static int text_has_token(const char *text, const char *token)
@@ -326,11 +311,19 @@ static int route_line_matches(const char *line, const char *dest_prefix,
                               const char *mtu, const char *proto,
                               const char *scope, const char *type)
 {
-    char first[128];
+    char first[128] = {0};
+    char second[128] = {0};
 
-    if (dest_prefix[0] &&
-        (sscanf(line, "%127s", first) != 1 || strcmp(first, dest_prefix) != 0))
-        return 0;
+    if (dest_prefix[0]) {
+        if (sscanf(line, "%127s %127s", first, second) < 1)
+            return 0;
+        if (type[0] && strcmp(first, type) == 0) {
+            if (strcmp(second, dest_prefix) != 0)
+                return 0;
+        } else if (strcmp(first, dest_prefix) != 0) {
+            return 0;
+        }
+    }
     if (!line_has_pair(line, "dev", dev) ||
         !line_has_pair(line, "via", via) ||
         !line_has_pair(line, "src", src) ||
@@ -389,9 +382,21 @@ static int rule_line_matches(const char *line, const char *from,
     if (!line_has_pair(line, "from", from) ||
         !line_has_pair(line, "to", to) ||
         !line_has_pair(line, "iif", iif) ||
-        !line_has_pair(line, "oif", oif) ||
-        !line_has_pair(line, "prio", prio))
+        !line_has_pair(line, "oif", oif))
         return 0;
+    if (prio[0]) {
+        char leading[32] = {0};
+        size_t priority_length = strlen(prio);
+
+        if (strncmp(line, prio, priority_length) != 0 ||
+            line[priority_length] != ':') {
+            if (!line_has_pair(line, "prio", prio))
+                return 0;
+        } else if (sscanf(line, "%31[^:]:", leading) != 1 ||
+                   strcmp(leading, prio) != 0) {
+            return 0;
+        }
+    }
     if (table[0] && !line_has_pair(line, "lookup", table) &&
         !line_has_pair(line, "table", table))
         return 0;

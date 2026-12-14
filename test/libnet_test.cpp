@@ -17,6 +17,9 @@
 */
 #include <iostream>
 #include <string>
+#include <cstdlib>
+#include <unistd.h>
+#include <arpa/inet.h>
 
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -116,6 +119,15 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
                                 "priority %05u table %zu", 10U,
                                 static_cast<size_t>(100)), 0);
     EXPECT_STREQ("priority 00010 table 100", output);
+
+    char short_name[] = {'e', 't', 'h'};
+    EXPECT_GT(cnl_config_format(output, sizeof(output), "dev %.3s",
+                                short_name), 0);
+    EXPECT_STREQ("dev eth", output);
+
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "dev %s 192.0.2.1/24", "eth;0"), 0);
+    EXPECT_STREQ("dev eth;0 192.0.2.1/24", output);
 }
 
 TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)
@@ -718,16 +730,32 @@ TEST(FileReadRegressionTest, PreservesByteCountedReads)
 {
     const char contents[] = {'a', '\n', 'b', 'c'};
     char output[4] = {0};
-    FILE *file = fopen(testNS::tmpFile.c_str(), "wb");
+    char path[] = "/tmp/libnet-file-read-XXXXXX";
+    int fd = mkstemp(path);
 
-    ASSERT_NE(nullptr, file);
-    ASSERT_EQ(sizeof(contents), fwrite(contents, 1, sizeof(contents), file));
-    ASSERT_EQ(0, fclose(file));
+    if (fd < 0) {
+        ADD_FAILURE() << "mkstemp failed";
+        return;
+    }
+    FILE *file = fdopen(fd, "wb");
+    if (file == nullptr) {
+        close(fd);
+        unlink(path);
+        ADD_FAILURE() << "fdopen failed";
+        return;
+    }
+    bool write_ok = fwrite(contents, 1, sizeof(contents), file) == sizeof(contents);
+    bool close_ok = fclose(file) == 0;
 
-    EXPECT_EQ(CNL_STATUS_SUCCESS,
-              file_read(testNS::tmpFile.c_str(), output, sizeof(output)));
+    libnet_status result = write_ok && close_ok ?
+            file_read(path, output, sizeof(output)) : CNL_STATUS_FAILURE;
+    int unlink_result = unlink(path);
+
+    EXPECT_TRUE(write_ok);
+    EXPECT_TRUE(close_ok);
+    EXPECT_EQ(CNL_STATUS_SUCCESS, result);
     EXPECT_EQ(0, memcmp(contents, output, sizeof(contents)));
-    EXPECT_EQ(0, remove(testNS::tmpFile.c_str()));
+    EXPECT_EQ(0, unlink_result);
 }
 
 TEST_F(InterfaceTestSuite, InterfaceSetMac)

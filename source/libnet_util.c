@@ -24,6 +24,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <pthread.h>
 #include <arpa/inet.h>
 
@@ -45,6 +46,40 @@
 static pthread_once_t table_names_once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t table_names_lock = PTHREAD_MUTEX_INITIALIZER;
 static int table_names_status;
+static int table_names_metadata_valid;
+static dev_t table_names_device;
+static ino_t table_names_inode;
+static off_t table_names_size;
+static struct timespec table_names_mtime;
+
+static void remember_table_names_metadata(void)
+{
+        struct stat st;
+
+        if (stat("/etc/iproute2/rt_tables", &st) != 0) {
+                table_names_metadata_valid = 0;
+                return;
+        }
+        table_names_device = st.st_dev;
+        table_names_inode = st.st_ino;
+        table_names_size = st.st_size;
+        table_names_mtime = st.st_mtim;
+        table_names_metadata_valid = 1;
+}
+
+static int table_names_file_changed(void)
+{
+        struct stat st;
+
+        if (stat("/etc/iproute2/rt_tables", &st) != 0)
+                return table_names_metadata_valid;
+        return !table_names_metadata_valid ||
+               st.st_dev != table_names_device ||
+               st.st_ino != table_names_inode ||
+               st.st_size != table_names_size ||
+               st.st_mtim.tv_sec != table_names_mtime.tv_sec ||
+               st.st_mtim.tv_nsec != table_names_mtime.tv_nsec;
+}
 
 /*H004*/
 static void load_table_names(void)
@@ -53,6 +88,7 @@ static void load_table_names(void)
                 rtnl_route_read_table_names("/etc/iproute2/rt_tables");
         if (table_names_status < 0)
                 CNL_LOG_ERROR("Failed to read /etc/iproute2/rt_tables\n");
+        remember_table_names_metadata();
 }
 
 /*H004*/
@@ -71,6 +107,8 @@ int libnet_route_table_id(const char *name)
                 CNL_LOG_ERROR("Failed to initialize route table names: %s\n",
                               strerror(ret));
         }
+        if (table_names_file_changed())
+                load_table_names();
         table_id = rtnl_route_str2table(name);
         if (table_id < 0) {
                 table_names_status =
@@ -140,10 +178,54 @@ int cnl_config_token_valid(const char *token)
         return 1;
 }
 
+static int config_string_is_ifname(const char *format, const char *percent)
+{
+        const char *end = percent;
+        const char *start;
+        size_t length;
+
+        while (end > format && isspace((unsigned char)end[-1]))
+                end--;
+        start = end;
+        while (start > format && !isspace((unsigned char)start[-1]))
+                start--;
+        length = (size_t)(end - start);
+        return (length == 3 && strncmp(start, "dev", 3) == 0) ||
+               (length == 3 && strncmp(start, "iif", 3) == 0) ||
+               (length == 3 && strncmp(start, "oif", 3) == 0);
+}
+
+static int config_string_valid(const char *format, const char *percent,
+                               const char *value, int precision)
+{
+        char bounded[IP_ARG_SIZE] = {0};
+        size_t i = 0;
+        size_t limit = precision >= 0 && precision < (int)sizeof(bounded) ?
+                       (size_t)precision : sizeof(bounded) - 1;
+
+        if (value == NULL)
+                return 0;
+        while (i < limit && value[i] != '\0') {
+                bounded[i] = value[i];
+                i++;
+        }
+        if (precision < 0 && i == sizeof(bounded) - 1 &&
+            value[i] != '\0')
+                return 0;
+        if (precision >= 0 && (size_t)precision >= sizeof(bounded) &&
+            i == sizeof(bounded) - 1 && value[i] != '\0')
+                return 0;
+        if (config_string_is_ifname(format, percent))
+                return cnl_ifname_valid(bounded);
+        return cnl_config_token_valid(bounded);
+}
+
 static int config_fields_valid(const char *format, va_list args)
 {
         const char *p;
         int length;
+        int precision;
+        const char *percent;
 
         for (p = format; *p != '\0'; p++) {
                 if (*p != '%')
@@ -151,6 +233,7 @@ static int config_fields_valid(const char *format, va_list args)
                 p++;
                 if (*p == '%')
                         continue;
+                percent = p - 1;
                 while (*p != '\0' && strchr("-+ #0", *p) != NULL)
                         p++;
                 if (*p == '*') {
@@ -160,14 +243,21 @@ static int config_fields_valid(const char *format, va_list args)
                         while (isdigit((unsigned char)*p))
                                 p++;
                 }
+                precision = -1;
                 if (*p == '.') {
                         p++;
+                        precision = 0;
                         if (*p == '*') {
-                                (void)va_arg(args, int);
+                                precision = va_arg(args, int);
                                 p++;
                         } else {
-                                while (isdigit((unsigned char)*p))
+                                while (isdigit((unsigned char)*p)) {
+                                        int digit = *p - '0';
+                                        precision = precision <= IP_ARG_SIZE ?
+                                                precision * 10 + digit :
+                                                precision;
                                         p++;
+                                }
                         }
                 }
                 length = 0;
@@ -194,7 +284,9 @@ static int config_fields_valid(const char *format, va_list args)
 
                 if (*p == 's') {
                         if (length != 0 ||
-                            !cnl_config_token_valid(va_arg(args, const char *)))
+                            !config_string_valid(format, percent,
+                                                 va_arg(args, const char *),
+                                                 precision))
                                 return 0;
                 } else if (*p == 'c') {
                         if (length != 0)
