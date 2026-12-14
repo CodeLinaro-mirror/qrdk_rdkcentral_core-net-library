@@ -135,6 +135,12 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
     EXPECT_GT(cnl_config_format(output, sizeof(output),
                                 "dev %.4s", "eth0;unused"), 0);
     EXPECT_STREQ("dev eth0", output);
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "%s default dev %s", "", "lo"), 0);
+    EXPECT_STREQ(" default dev lo", output);
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "%.0smetric %u", "ignored", 10U), 0);
+    EXPECT_STREQ("metric 10", output);
     EXPECT_LT(cnl_config_format(output, sizeof(output),
                                 "default dev lo%c metric %u", '\0', 10U), 0);
     EXPECT_STREQ("", output);
@@ -443,10 +449,9 @@ public:
         }
     }
 
-    const std::string &add(const std::string &link)
+    void track(const std::string &link)
     {
         links_.push_back(link);
-        return links_.back();
     }
 
 private:
@@ -460,12 +465,10 @@ TEST_F(BridgeTestSuite, BridgeGetInfoSlaveCapacity)
     const std::string bridgeName = testNS::testBridgeName;
     BridgeLinkCleanup cleanup(bridgeName);
 
-    for (int i = 0; i < MAX_SLAVE_COUNT + 1; i++)
-        cleanup.add("brsl" + std::to_string(i));
-
     for (int i = 0; i < MAX_SLAVE_COUNT; i++) {
         const std::string link = "brsl" + std::to_string(i);
         ASSERT_TRUE(createInterfaceSystemCommand(link, "dummy"));
+        cleanup.track(link);
         ASSERT_TRUE(interfaceAddToBridgeSystemCommand(link, bridgeName));
     }
 
@@ -478,6 +481,7 @@ TEST_F(BridgeTestSuite, BridgeGetInfoSlaveCapacity)
     const std::string extraLink =
         "brsl" + std::to_string(MAX_SLAVE_COUNT);
     ASSERT_TRUE(createInterfaceSystemCommand(extraLink, "dummy"));
+    cleanup.track(extraLink);
     ASSERT_TRUE(interfaceAddToBridgeSystemCommand(extraLink, bridgeName));
     ASSERT_EQ(CNL_STATUS_FAILURE,
               bridge_get_info(const_cast<char *>(bridgeName.c_str()), &info));

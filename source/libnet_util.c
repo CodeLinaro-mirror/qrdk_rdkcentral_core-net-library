@@ -326,6 +326,8 @@ static int config_string_valid(const char *format, const char *percent,
                 return 0;
         if (config_string_is_ifname(format, percent))
                 return cnl_ifname_valid(bounded);
+        if (i == 0)
+                return 1;
         return cnl_config_token_valid(bounded);
 }
 
