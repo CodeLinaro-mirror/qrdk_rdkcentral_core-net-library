@@ -172,6 +172,7 @@ TEST(RouteNumericParsingRegressionTest, EnforcesCompleteRangeValidFields)
     struct rtnl_route *route = libnet_route_alloc();
 
     ASSERT_NE(nullptr, route);
+    ASSERT_EQ(0, rtnl_route_set_family(route, AF_INET));
 
     EXPECT_EQ(0, libnet_route_parse_prio(route, "0"));
     EXPECT_EQ(0, libnet_route_parse_prio(route, "0xffffffff"));
