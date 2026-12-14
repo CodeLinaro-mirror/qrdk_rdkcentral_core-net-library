@@ -205,6 +205,7 @@ static int cli_ifname_valid(const char *name)
     return 1;
 }
 
+/*C001*/
 static int text_has_token(const char *text, const char *token)
 {
     const char *match = text;
@@ -224,6 +225,7 @@ static int text_has_token(const char *text, const char *token)
     return 0;
 }
 
+/*C001*/
 static int text_has_address(const char *text, const char *address)
 {
     const char *match = text;
@@ -243,6 +245,7 @@ static int text_has_address(const char *text, const char *address)
     return 0;
 }
 
+/*C001*/
 static int line_has_pair(const char *line, const char *name,
                          const char *value)
 {
@@ -269,6 +272,7 @@ static int line_has_pair(const char *line, const char *name,
     return 0;
 }
 
+/*C001*/
 static int link_flags_have_up(const char *output)
 {
     const char *start = strchr(output, '<');
@@ -294,6 +298,7 @@ static int link_flags_have_up(const char *output)
     return 0;
 }
 
+/*C001*/
 static int bridge_stp_matches(const char *output, const char *bridge_name,
                               const char *expected)
 {
@@ -314,6 +319,7 @@ static int bridge_stp_matches(const char *output, const char *bridge_name,
     return 0;
 }
 
+/*C001*/
 static int route_line_matches(const char *line, const char *dest_prefix,
                               const char *dev, const char *via,
                               const char *src, const char *metric,
@@ -358,6 +364,7 @@ static int route_line_matches(const char *line, const char *dest_prefix,
     return 1;
 }
 
+/*C001*/
 static int route_output_matches(char *output, const char *dest_prefix,
                                 const char *dev, const char *via,
                                 const char *src, const char *metric,
@@ -376,6 +383,7 @@ static int route_output_matches(char *output, const char *dest_prefix,
     return 0;
 }
 
+/*C001*/
 static int route_query(char *output, size_t output_size,
                        const char *family_flag, const char *dest_prefix,
                        const char *table)
@@ -394,6 +402,7 @@ static int route_query(char *output, size_t output_size,
                            "show", "table", table[0] ? table : "all", NULL);
 }
 
+/*C001*/
 static int rule_line_matches(const char *line, const char *from,
                              const char *to, const char *iif,
                              const char *oif, const char *table,
@@ -423,6 +432,7 @@ static int rule_line_matches(const char *line, const char *from,
     return 1;
 }
 
+/*C001*/
 static int rule_output_matches(char *output, const char *from,
                                const char *to, const char *iif,
                                const char *oif, const char *table,

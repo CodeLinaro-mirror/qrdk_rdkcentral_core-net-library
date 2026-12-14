@@ -109,6 +109,7 @@ void setNamespaceVars()
     }
 }
 
+/*H001*/
 TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
 {
     char output[IP_ARG_SIZE] = {0};
@@ -138,6 +139,7 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
     EXPECT_STREQ("", output);
 }
 
+/*H001*/
 TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)
 {
     char output[IP_ARG_SIZE] = "unchanged";
@@ -147,6 +149,7 @@ TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)
     EXPECT_STREQ("", output);
 }
 
+/*C001*/
 TEST(InterfaceNameRegressionTest, PreservesKernelValidNames)
 {
     EXPECT_TRUE(cnl_ifname_valid("_uplink"));
@@ -735,6 +738,7 @@ TEST_F(InterfaceTestSuite, InterfaceGetMacFail)
     ASSERT_NE(0, interface_get_mac(interfaceName.c_str(), mac, sz));
 }
 
+/*H007*/
 TEST(FileReadRegressionTest, PreservesByteCountedReads)
 {
     const char contents[] = {'a', '\n', 'b', 'c'};
@@ -911,6 +915,7 @@ TEST_F(InterfaceTestSuite, InterfaceGetIpNull)
     EXPECT_EQ(NULL, interface_get_ip(interfaceName.c_str()));
 }
 
+/*H008*/
 TEST_F(InterfaceTestSuite, InterfaceGetIpR)
 {
     const std::string interfaceName = testNS::ephimeralInterfaceName;
@@ -938,6 +943,7 @@ TEST_F(InterfaceTestSuite, InterfaceGetIpR)
     EXPECT_STREQ("", missing);
 }
 
+/*H008*/
 TEST_F(InterfaceTestSuite, InterfaceGetIpLegacyStorageIsThreadLocal)
 {
     std::atomic<int> phase{0};

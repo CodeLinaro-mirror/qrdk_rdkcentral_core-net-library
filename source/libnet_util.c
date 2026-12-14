@@ -55,6 +55,7 @@ static dev_t table_names_device;
 static ino_t table_names_inode;
 static off_t table_names_size;
 static struct timespec table_names_mtime;
+/*H004*/
 struct route_table_name {
         unsigned int id;
         char *name;
@@ -62,6 +63,7 @@ struct route_table_name {
 };
 static struct route_table_name *table_names;
 
+/*H004*/
 static void remember_table_names_metadata(void)
 {
         struct stat st;
@@ -77,6 +79,7 @@ static void remember_table_names_metadata(void)
         table_names_metadata_valid = 1;
 }
 
+/*H004*/
 static int table_names_file_changed(void)
 {
         struct stat st;
@@ -279,6 +282,7 @@ int cnl_config_token_valid(const char *token)
         return 1;
 }
 
+/*H001*/
 static int config_string_is_ifname(const char *format, const char *percent)
 {
         const char *end = percent;
@@ -296,6 +300,7 @@ static int config_string_is_ifname(const char *format, const char *percent)
                (length == 3 && strncmp(start, "oif", 3) == 0);
 }
 
+/*H001*/
 static int config_string_valid(const char *format, const char *percent,
                                const char *value, int precision)
 {
@@ -321,6 +326,7 @@ static int config_string_valid(const char *format, const char *percent,
         return cnl_config_token_valid(bounded);
 }
 
+/*H001*/
 static int config_fields_valid(const char *format, va_list args)
 {
         const char *p;
