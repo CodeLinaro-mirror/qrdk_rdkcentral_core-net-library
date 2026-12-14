@@ -110,7 +110,7 @@ int libnet_route_parse_src(struct rtnl_route *route, char *args);
 int libnet_route_parse_table(struct rtnl_route *route, char *input_str);
 
 /*H004*/
-int libnet_route_table_id(const char *name);
+int64_t libnet_route_table_id(const char *name);
 
 int libnet_route_parse_type(struct rtnl_route *route, char *input_str);
 

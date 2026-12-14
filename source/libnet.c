@@ -1707,12 +1707,12 @@ libnet_status rule_add(char *args)
                           0 == strcmp(token, "table")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                int tableId = libnet_route_table_id(token);
+                                int64_t tableId = libnet_route_table_id(token);
                                 if (tableId < 0) {
                                         CNL_LOG_ERROR("No such table %s\n", token);
                                         goto FREE_RULE;
                                 }
-                                rtnl_rule_set_table(rule, tableId);
+                                rtnl_rule_set_table(rule, (uint32_t)tableId);
                                 rtnl_rule_set_action(rule, FR_ACT_TO_TBL);
                         } else {
                                 CNL_LOG_ERROR("'table/lookup' option not provided\n");
@@ -1867,12 +1867,12 @@ libnet_status rule_delete(char *args)
                           0 == strcmp(token, "table")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                int tableId = libnet_route_table_id(token);
+                                int64_t tableId = libnet_route_table_id(token);
                                 if (tableId < 0) {
                                         CNL_LOG_ERROR("No such table %s\n", token);
                                         goto FREE_RULE;
                                 }
-                                rtnl_rule_set_table(rule, tableId);
+                                rtnl_rule_set_table(rule, (uint32_t)tableId);
                                 rtnl_rule_set_action(rule, FR_ACT_TO_TBL);
                         }
                 } else if(0 == strcmp(token, "-4") || 0 == strcmp(token, "4") ||

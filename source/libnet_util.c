@@ -48,20 +48,18 @@ static int parse_unsigned_field(const char *input, unsigned long maximum,
                                 unsigned long *value);
 
 /*H004*/
-int libnet_route_table_id(const char *name)
+int64_t libnet_route_table_id(const char *name)
 {
         char *line = NULL;
         size_t line_capacity = 0;
         unsigned long numeric_value;
-        int table_id = -1;
+        int64_t table_id = -1;
         FILE *file;
 
         if (name == NULL || name[0] == '\0')
                 return -1;
         if (parse_unsigned_field(name, UINT32_MAX, &numeric_value) == 0) {
-                if (numeric_value <= INT_MAX)
-                        return (int)numeric_value;
-                return -1;
+                return (int64_t)numeric_value;
         }
 
         file = fopen("/etc/iproute2/rt_tables", "r");
@@ -90,9 +88,8 @@ int libnet_route_table_id(const char *name)
                         while (isspace((unsigned char)*end))
                                 end++;
                         if (*end == '\0' && alias_length == strlen(name) &&
-                            strncasecmp(alias, name, alias_length) == 0 &&
-                            id <= INT_MAX) {
-                                table_id = (int)id;
+                            strncasecmp(alias, name, alias_length) == 0) {
+                                table_id = (int64_t)id;
                                 break;
                         }
                 }
@@ -1068,11 +1065,11 @@ FREE_ADDR:
 /*H004*/
 int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
 {
-        unsigned long numeric_val;
+        char table_name[IP_ARG_SIZE];
+        size_t name_length;
         char *str_start;
         char *str_end;
-        int table_id;
-        int err = 0;
+        int64_t table_id;
 
         /* Trim leading whitespace (tokens from strtok_r can have leading \t/\n) */
         str_start = input_str;
@@ -1089,27 +1086,22 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
                 *(str_end - 1) == '\n' || *(str_end - 1) == '\r')) {
                 str_end--;
         }
-        *str_end = '\0';
+        name_length = (size_t)(str_end - str_start);
+        if (name_length == 0 || name_length >= sizeof(table_name)) {
+                CNL_LOG_ERROR("Invalid table name length\n");
+                return EINVAL;
+        }
+        memcpy(table_name, str_start, name_length);
+        table_name[name_length] = '\0';
 
-        /* Check if string is empty after trimming (prevents whitespace-only being treated as 0) */
-        if (*str_start == '\0') {
-                CNL_LOG_ERROR("Empty table name after trimming whitespace\n");
+        table_id = libnet_route_table_id(table_name);
+        if (table_id < 0) {
+                CNL_LOG_ERROR("Unknown table name %s\n", table_name);
                 return EINVAL;
         }
 
-        if (parse_unsigned_field(str_start, UINT32_MAX, &numeric_val) != 0) {
-                table_id = libnet_route_table_id(str_start);
-                if (table_id < 0) {
-                        CNL_LOG_ERROR("Unknown table name %s\n", str_start);
-                        return EINVAL;
-                }
-        }
-        else {
-                table_id = numeric_val;
-        }
-
-        rtnl_route_set_table(rt_route, table_id);
-        return err;
+        rtnl_route_set_table(rt_route, (uint32_t)table_id);
+        return 0;
 }
 
 /*
