@@ -19,6 +19,9 @@
 #ifndef _LIBNET_UTILS_H
 #define _LIBNET_UTILS_H
 
+#include <stdint.h>
+#include <stdio.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -130,4 +133,9 @@ int libnet_neigh_parse_dev(struct rtnl_neigh *neigh,
 		libnet_alloc_cache_flags((sk), "neighbour", \
 					 NL_CACHE_AF_ITER, \
 					 rtnl_neigh_alloc_cache_flags)
+
+#ifdef __cplusplus
+}
+#endif
+
 #endif
