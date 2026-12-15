@@ -391,8 +391,7 @@ static int bridge_stp_matches(const char *output, const char *bridge_name,
 static int route_line_matches(const char *line, const char *dest_prefix,
                               const char *dev, const char *via,
                               const char *src, const char *metric,
-                              const char *mtu, const char *proto,
-                              const char *scope, const char *type)
+                              const char *mtu, const char *type)
 {
     char first[128] = {0};
     char second[128] = {0};
@@ -421,9 +420,7 @@ static int route_line_matches(const char *line, const char *dest_prefix,
     if (!line_has_pair(line, "dev", dev) ||
         !line_has_pair(line, "via", via) ||
         !line_has_pair(line, "src", src) ||
-        !line_has_pair(line, "mtu", mtu) ||
-        !line_has_pair(line, "proto", proto) ||
-        !line_has_pair(line, "scope", scope))
+        !line_has_pair(line, "mtu", mtu))
         return 0;
     if (metric[0] &&
         !(strcmp(metric, "0") == 0 &&
@@ -441,15 +438,14 @@ static int route_line_matches(const char *line, const char *dest_prefix,
 static int route_output_matches(char *output, const char *dest_prefix,
                                 const char *dev, const char *via,
                                 const char *src, const char *metric,
-                                const char *mtu, const char *proto,
-                                const char *scope, const char *type)
+                                const char *mtu, const char *type)
 {
     char *saveptr = NULL;
     char *line = strtok_r(output, "\n", &saveptr);
 
     while (line != NULL) {
         if (route_line_matches(line, dest_prefix, dev, via, src, metric,
-                               mtu, proto, scope, type))
+                               mtu, type))
             return 1;
         line = strtok_r(NULL, "\n", &saveptr);
     }
@@ -459,20 +455,21 @@ static int route_output_matches(char *output, const char *dest_prefix,
 /*C001*/
 static int route_query(char *output, size_t output_size,
                        const char *family_flag, const char *dest_prefix,
-                       const char *table)
+                       const char *table, const char *proto,
+                       const char *scope)
 {
     const char *family = family_flag[0] ?
                          family_flag :
                          (strchr(dest_prefix, ':') != NULL ? "-6" : "-4");
 
-    if (table[0] && dest_prefix[0])
-        return execute_program(output, output_size, "ip", family, "route",
-                               "show", "table", table, dest_prefix, NULL);
-    if (dest_prefix[0])
-        return execute_program(output, output_size, "ip", family, "route",
-                               "show", dest_prefix, NULL);
+    /* Let ip resolve symbolic/numeric protocol and scope IDs before matching. */
     return execute_program(output, output_size, "ip", family, "route",
-                           "show", "table", table[0] ? table : "all", NULL);
+                           "show", "table",
+                           table[0] ? table : (dest_prefix[0] ? "main" : "all"),
+                           "protocol", proto[0] ? proto : "all",
+                           "scope", scope[0] ? scope : "all",
+                           "root", dest_prefix[0] ? dest_prefix : "default",
+                           NULL);
 }
 
 /*C001*/
@@ -1015,14 +1012,15 @@ int handle_route_add(int argc, char *argv[]) {
     free(args_copy);
 
     char output[4096] = {0};
-    if (route_query(output, sizeof(output), family_flag, dest_prefix, table) != 0 ||
+    if (route_query(output, sizeof(output), family_flag, dest_prefix, table,
+                    proto, scope) != 0 ||
         strlen(output) == 0) {
         printf("FAIL: Route not found in routing table.\n");
         return -1;
     }
 
     if (route_output_matches(output, dest_prefix, dev, via, src, metric,
-                             mtu, proto, scope, type)) {
+                             mtu, type)) {
         printf("PASS: Route fields validated successfully.\n");
         return 0;
     } else {
@@ -1089,11 +1087,12 @@ int handle_route_delete(int argc, char *argv[]) {
     free(args_copy);
 
     char output[4096] = {0};
-    if (route_query(output, sizeof(output), family_flag, dest_prefix, table) != 0)
+    if (route_query(output, sizeof(output), family_flag, dest_prefix, table,
+                    proto, scope) != 0)
         return -1;
     if (strlen(output) > 0 &&
         route_output_matches(output, dest_prefix, dev, via, src, metric,
-                             mtu, proto, scope, type)) {
+                             mtu, type)) {
         printf("FAIL: Route still present in routing table.\n");
         return -1;
     }
