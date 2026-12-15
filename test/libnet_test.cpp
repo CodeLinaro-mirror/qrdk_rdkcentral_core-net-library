@@ -24,6 +24,7 @@
 #include "TestUtils.hpp"
 
 #include <setjmp.h>
+#include <stdlib.h>
 
 #define TAP_INTERFACE "tap0"
 
@@ -1511,7 +1512,7 @@ TEST_F(RoutesSuite, AddRouteInvalidMetric)
     std::string dstPrefix = "192.168.8.8"; // valid dst
     std::string nextHopAddr = "0.0.0.0"; // valid gateway
     std::string deviceName = RoutesSuite::interfaceName; // valid device
-    int metric = 100; // Invalid metric
+    int metric = -1; // Invalid metric: priority must be an unsigned integer
 
     char arg[150] = {0};
 
@@ -1848,25 +1849,27 @@ TEST_F(NeighbourTestSuite, NeighbourGetList)
     std::vector<TestNeighbourInfo *> neighbours;
     EXPECT_EQ(true, getNeighboursSystemCommand(neighbours));
 
-    struct neighbour_info arr = {};
-    EXPECT_EQ(0, neighbour_get_list(&arr, nullptr, nullptr, AF_UNSPEC));
+    /* neighbour_free_neigh() frees the structure itself, so it must be heap-owned. */
+    struct neighbour_info *arr = (struct neighbour_info *)calloc(1, sizeof(*arr));
+    ASSERT_NE(nullptr, arr);
+    EXPECT_EQ(0, neighbour_get_list(arr, nullptr, nullptr, AF_UNSPEC));
 
-    EXPECT_LE(neighbours.size(), arr.neigh_count);
+    EXPECT_LE(neighbours.size(), arr->neigh_count);
 
-    if (neighbours.size() > arr.neigh_count)
+    if (neighbours.size() > arr->neigh_count)
     {
-        printNeighboursTables(&arr, neighbours);
+        printNeighboursTables(arr, neighbours);
         cleanupNeighboursList(neighbours);
-        neighbour_free_neigh(&arr);
+        neighbour_free_neigh(arr);
         return;
     }
 
     for (auto neighbour : neighbours)
     {
         bool isPresent = false;
-        for (int j=0; j<arr.neigh_count; j++)
+        for (int j=0; j<arr->neigh_count; j++)
         {
-            auto info = arr.neigh_arr[j];
+            auto info = arr->neigh_arr[j];
             if (std::string(info.local) == neighbour->local)
             {
                 isPresent = true;
@@ -1888,11 +1891,11 @@ TEST_F(NeighbourTestSuite, NeighbourGetList)
 
     if (HasFailure())
     {
-        printNeighboursTables(&arr, neighbours);
+        printNeighboursTables(arr, neighbours);
     }
 
     cleanupNeighboursList(neighbours);
-    neighbour_free_neigh(&arr);
+    neighbour_free_neigh(arr);
 }
 
 TEST_F(NeighbourTestSuite, NeighbourRemove)
