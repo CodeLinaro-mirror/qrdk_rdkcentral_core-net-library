@@ -158,6 +158,12 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
                                 "dev eth%s", ";0"), 0);
     EXPECT_STREQ("dev eth;0", output);
     EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "%s %s", "dev", "eth;0"), 0);
+    EXPECT_STREQ("dev eth;0", output);
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "%s %s%s", "dev", "eth", ";0"), 0);
+    EXPECT_STREQ("dev eth;0", output);
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
                                 "default dev lo table %s", "dev"), 0);
     EXPECT_STREQ("default dev lo table dev", output);
 }
@@ -169,6 +175,15 @@ TEST(ConfigFormatRegressionTest, RejectsUnsafeStringField)
 
     EXPECT_LT(cnl_config_format(output, sizeof(output), "via %s",
                                 "192.0.2.1;true"), 0);
+    EXPECT_STREQ("", output);
+    EXPECT_LT(cnl_config_format(output, sizeof(output), "%s %s",
+                                "via", "192.0.2.1;true"), 0);
+    EXPECT_STREQ("", output);
+    EXPECT_LT(cnl_config_format(output, sizeof(output), "dev %s",
+                                "lo metric 10"), 0);
+    EXPECT_STREQ("", output);
+    EXPECT_LT(cnl_config_format(output, sizeof(output), "dev %s",
+                                "0123456789abcdef"), 0);
     EXPECT_STREQ("", output);
 }
 
@@ -1833,11 +1848,8 @@ TEST_F(NeighbourTestSuite, NeighbourGetList)
     std::vector<TestNeighbourInfo *> neighbours;
     EXPECT_EQ(true, getNeighboursSystemCommand(neighbours));
 
-    struct neighbour_info arr = {
-        .neigh_count = 0,
-    };
-    memset(arr.neigh_arr, 0, MAX_NEIGH_COUNT * sizeof(struct _neighbour_info));
-    EXPECT_EQ(0, neighbour_get_list(&arr));
+    struct neighbour_info arr = {};
+    EXPECT_EQ(0, neighbour_get_list(&arr, nullptr, nullptr, AF_UNSPEC));
 
     EXPECT_LE(neighbours.size(), arr.neigh_count);
 
@@ -1845,6 +1857,7 @@ TEST_F(NeighbourTestSuite, NeighbourGetList)
     {
         printNeighboursTables(&arr, neighbours);
         cleanupNeighboursList(neighbours);
+        neighbour_free_neigh(&arr);
         return;
     }
 
@@ -1879,6 +1892,7 @@ TEST_F(NeighbourTestSuite, NeighbourGetList)
     }
 
     cleanupNeighboursList(neighbours);
+    neighbour_free_neigh(&arr);
 }
 
 TEST_F(NeighbourTestSuite, NeighbourRemove)
