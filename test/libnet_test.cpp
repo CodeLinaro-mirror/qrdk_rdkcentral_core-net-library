@@ -154,6 +154,9 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
     EXPECT_LT(cnl_config_format(too_small, sizeof(too_small), "dev %s", "lo"),
               0);
     EXPECT_EQ('\0', too_small[0]);
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "dev %s%u", ".", 0U), 0);
+    EXPECT_STREQ("dev .0", output);
 }
 
 /*H001*/
@@ -184,6 +187,8 @@ TEST(RouteNumericParsingRegressionTest, EnforcesCompleteRangeValidFields)
     EXPECT_EQ(0, libnet_route_parse_protocol(route, "255"));
     EXPECT_EQ(0, libnet_route_parse_protocol(route, "kernel"));
     EXPECT_NE(0, libnet_route_parse_protocol(route, "256"));
+    EXPECT_NE(0, libnet_route_parse_protocol(route, "+256"));
+    EXPECT_NE(0, libnet_route_parse_protocol(route, " 256"));
     EXPECT_NE(0, libnet_route_parse_protocol(route, "-1"));
     EXPECT_NE(0, libnet_route_parse_protocol(route, "10junk"));
 
@@ -193,6 +198,11 @@ TEST(RouteNumericParsingRegressionTest, EnforcesCompleteRangeValidFields)
     EXPECT_NE(0, libnet_route_parse_table(route, "4294967296"));
     EXPECT_NE(0, libnet_route_parse_table(route, "-1"));
     EXPECT_NE(0, libnet_route_parse_table(route, "missing"));
+
+    char valid_weight[] = "weight=255";
+    char invalid_weight[] = "weight=256";
+    EXPECT_EQ(0, libnet_route_parse_nexthop(route, valid_weight, NULL));
+    EXPECT_NE(0, libnet_route_parse_nexthop(route, invalid_weight, NULL));
 
     rtnl_route_put(route);
 }
