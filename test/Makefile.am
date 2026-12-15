@@ -40,4 +40,4 @@ libnet_gtest_bin_CPPFLAGS = -I$(PKG_CONFIG_SYSROOT_DIR)$(includedir)/gtest \
 
 libnet_gtest_bin_SOURCES = libnet_test.cpp gtest_main.cpp TestEnvironment.hpp TestUtils.cpp TestUtils.hpp
 libnet_gtest_bin_LDFLAGS = -lgtest -lgmock -lgcov -pthread
-libnet_gtest_bin_LDADD = ${top_builddir}/source/libnet.la
+libnet_gtest_bin_LDADD = ${top_builddir}/source/libnet.la -lnl-route-3 -lnl-3

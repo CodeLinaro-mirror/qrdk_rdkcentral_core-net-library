@@ -74,36 +74,7 @@ static int input_starts_as_number(const char *input)
 }
 
 /*H001*/
-static int config_string_is_ifname(const char *format, const char *percent)
-{
-        const char *option_end = percent;
-        const char *option_start;
-        const char *value_start = percent;
-        size_t length;
-
-        while (value_start > format &&
-               !isspace((unsigned char)value_start[-1]))
-                value_start--;
-        option_end = value_start;
-        while (option_end > format &&
-               isspace((unsigned char)option_end[-1]))
-                option_end--;
-        option_start = option_end;
-        while (option_start > format &&
-               !isspace((unsigned char)option_start[-1]))
-                option_start--;
-        length = (size_t)(option_end - option_start);
-        return (length == 3 &&
-                strncmp(option_start, "dev", 3) == 0) ||
-               (length == 3 &&
-                strncmp(option_start, "iif", 3) == 0) ||
-               (length == 3 &&
-                strncmp(option_start, "oif", 3) == 0);
-}
-
-/*H001*/
-static int config_string_valid(const char *format, const char *percent,
-                               const char *value, int precision)
+static int config_string_valid(const char *value, int precision)
 {
         char bounded[IP_ARG_SIZE] = {0};
         size_t i = 0;
@@ -122,21 +93,13 @@ static int config_string_valid(const char *format, const char *percent,
         if (precision >= 0 && (size_t)precision >= sizeof(bounded) &&
             i == sizeof(bounded) - 1 && value[i] != '\0')
                 return 0;
-        if (config_string_is_ifname(format, percent)) {
-                size_t position;
-
-                if (cnl_ifname_valid(bounded))
-                        return 1;
-                for (position = 0; position < i; position++) {
-                        unsigned char c = (unsigned char)bounded[position];
-                        if (c == '/' || c == ':' || isspace(c) || iscntrl(c))
-                                return 0;
-                }
-                return 1;
+        /* Substitutions cannot introduce fields; validate assembled tokens later. */
+        for (size_t position = 0; position < i; position++) {
+                unsigned char c = (unsigned char)bounded[position];
+                if (isspace(c) || iscntrl(c))
+                        return 0;
         }
-        if (i == 0)
-                return 1;
-        return cnl_config_token_valid(bounded);
+        return 1;
 }
 
 /*H001*/
@@ -145,7 +108,6 @@ static int config_fields_valid(const char *format, va_list args)
         const char *p;
         int length;
         int precision;
-        const char *percent;
 
         for (p = format; *p != '\0'; p++) {
                 if (*p != '%')
@@ -153,7 +115,6 @@ static int config_fields_valid(const char *format, va_list args)
                 p++;
                 if (*p == '%')
                         continue;
-                percent = p - 1;
                 while (*p != '\0' && strchr("-+ #0", *p) != NULL)
                         p++;
                 if (*p == '*') {
@@ -204,8 +165,7 @@ static int config_fields_valid(const char *format, va_list args)
 
                 if (*p == 's') {
                         if (length != 0 ||
-                            !config_string_valid(format, percent,
-                                                 va_arg(args, const char *),
+                            !config_string_valid(va_arg(args, const char *),
                                                  precision))
                                 return 0;
                 } else if (*p == 'c') {
@@ -218,7 +178,7 @@ static int config_fields_valid(const char *format, va_list args)
                                 return 0;
                         encoded[0] = (char)encoded_character;
                         encoded[1] = '\0';
-                        if (!config_string_valid(format, percent, encoded, -1))
+                        if (!config_string_valid(encoded, -1))
                                 return 0;
                 } else if (*p == 'd' || *p == 'i') {
                         switch (length) {
@@ -304,6 +264,8 @@ static int config_output_fields_valid(const char *output)
 
         token = strtok_r(copy, " \t\r\n", &saveptr);
         while (token != NULL) {
+                if (!cnl_config_token_valid(token))
+                        return 0;
                 if (strcmp(token, "dev") == 0 ||
                     strcmp(token, "iif") == 0 ||
                     strcmp(token, "oif") == 0) {
