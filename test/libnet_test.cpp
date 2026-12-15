@@ -1663,6 +1663,36 @@ TEST_F(RoutesSuite, AddRouteInvalidMetric)
                                                 deviceName));
 }
 
+TEST_F(RoutesSuite, DeleteRequiresDestination)
+{
+    std::string deviceName = RoutesSuite::interfaceName;
+    std::string dstPrefix = "192.0.2.10/32";
+    char addArg[128] = {0};
+    char broad[64] = {0};
+    char dangling[128] = {0};
+    int status = -1;
+
+    snprintf(addArg, sizeof(addArg), "%s dev %s",
+             dstPrefix.c_str(), deviceName.c_str());
+    snprintf(broad, sizeof(broad), "dev %s", deviceName.c_str());
+    snprintf(dangling, sizeof(dangling), "%s dev", dstPrefix.c_str());
+
+    ASSERT_EQ(0, route_add(addArg));
+
+    EXPECT_NE(0, route_delete(NULL));
+    EXPECT_NE(0, route_delete(broad));
+    EXPECT_NE(0, route_delete(dangling));
+
+    std::string remaining = executeSystemCommand(
+            std::string("ip route show ") + dstPrefix, &status);
+    EXPECT_NE(remaining.find("192.0.2.10"), std::string::npos);
+
+    EXPECT_EQ(0, route_delete(addArg));
+    remaining = executeSystemCommand(
+            std::string("ip route show ") + dstPrefix, &status);
+    EXPECT_EQ(remaining.find("192.0.2.10"), std::string::npos);
+}
+
 // ------------------------------------ //
 // --------- TUNNEL SUITE ------------ //
 // ----------------------------------- //
