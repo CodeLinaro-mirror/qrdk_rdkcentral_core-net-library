@@ -5,6 +5,7 @@ cli=${1:?missing corenetlib_api path}
 interposer=${2:?missing neighbour fault interposer}
 
 unshare -m -n /bin/sh -eu -c '
+    mkdir -p /rdklogs
     mount -t tmpfs tmpfs /rdklogs
     mkdir -p /rdklogs/logs
     ip link set lo up
