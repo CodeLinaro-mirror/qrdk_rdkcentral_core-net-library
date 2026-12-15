@@ -139,4 +139,9 @@ int libnet_neigh_parse_dev(struct rtnl_neigh *neigh,
 		libnet_alloc_cache_flags((sk), "neighbour", \
 					 NL_CACHE_AF_ITER, \
 					 rtnl_neigh_alloc_cache_flags)
+
+#ifdef __cplusplus
+}
+#endif
+
 #endif
