@@ -157,6 +157,12 @@ TEST(ConfigFormatRegressionTest, PreservesSafeLengthModifiersAndWidths)
     EXPECT_GT(cnl_config_format(output, sizeof(output),
                                 "dev %s%u", ".", 0U), 0);
     EXPECT_STREQ("dev .0", output);
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "dev eth%s", ";0"), 0);
+    EXPECT_STREQ("dev eth;0", output);
+    EXPECT_GT(cnl_config_format(output, sizeof(output),
+                                "default dev lo table %s", "dev"), 0);
+    EXPECT_STREQ("default dev lo table dev", output);
 }
 
 /*H001*/
