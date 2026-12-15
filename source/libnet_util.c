@@ -76,19 +76,29 @@ static int input_starts_as_number(const char *input)
 /*H001*/
 static int config_string_is_ifname(const char *format, const char *percent)
 {
-        const char *end = percent;
-        const char *start;
+        const char *option_end = percent;
+        const char *option_start;
+        const char *value_start = percent;
         size_t length;
 
-        while (end > format && isspace((unsigned char)end[-1]))
-                end--;
-        start = end;
-        while (start > format && !isspace((unsigned char)start[-1]))
-                start--;
-        length = (size_t)(end - start);
-        return (length == 3 && strncmp(start, "dev", 3) == 0) ||
-               (length == 3 && strncmp(start, "iif", 3) == 0) ||
-               (length == 3 && strncmp(start, "oif", 3) == 0);
+        while (value_start > format &&
+               !isspace((unsigned char)value_start[-1]))
+                value_start--;
+        option_end = value_start;
+        while (option_end > format &&
+               isspace((unsigned char)option_end[-1]))
+                option_end--;
+        option_start = option_end;
+        while (option_start > format &&
+               !isspace((unsigned char)option_start[-1]))
+                option_start--;
+        length = (size_t)(option_end - option_start);
+        return (length == 3 &&
+                strncmp(option_start, "dev", 3) == 0) ||
+               (length == 3 &&
+                strncmp(option_start, "iif", 3) == 0) ||
+               (length == 3 &&
+                strncmp(option_start, "oif", 3) == 0);
 }
 
 /*H001*/
@@ -299,6 +309,27 @@ static int config_output_fields_valid(const char *output)
                     strcmp(token, "oif") == 0) {
                         token = strtok_r(NULL, " \t\r\n", &saveptr);
                         if (token == NULL || !cnl_ifname_valid(token))
+                                return 0;
+                } else if (strcmp(token, "via") == 0 ||
+                           strcmp(token, "src") == 0 ||
+                           strcmp(token, "metric") == 0 ||
+                           strcmp(token, "mtu") == 0 ||
+                           strcmp(token, "table") == 0 ||
+                           strcmp(token, "lookup") == 0 ||
+                           strcmp(token, "proto") == 0 ||
+                           strcmp(token, "protocol") == 0 ||
+                           strcmp(token, "scope") == 0 ||
+                           strcmp(token, "type") == 0 ||
+                           strcmp(token, "from") == 0 ||
+                           strcmp(token, "to") == 0 ||
+                           strcmp(token, "prio") == 0 ||
+                           strcmp(token, "priority") == 0 ||
+                           strcmp(token, "valid_lft") == 0 ||
+                           strcmp(token, "preferred_lft") == 0 ||
+                           strcmp(token, "broadcast") == 0 ||
+                           strcmp(token, "peer") == 0) {
+                        token = strtok_r(NULL, " \t\r\n", &saveptr);
+                        if (token == NULL || !cnl_config_token_valid(token))
                                 return 0;
                 }
                 token = strtok_r(NULL, " \t\r\n", &saveptr);
@@ -908,6 +939,7 @@ int libnet_route_parse_nexthop(struct rtnl_route *rt_route, char *subopts,
                         if (parse_unsigned_field(tok_val, UINT8_MAX,
                                                  &weight_val) != 0) {
                                 CNL_LOG_ERROR("Invalid weight %s, not numeric\n", tok_val);
+                                rtnl_route_nh_free(nexthop);
                                 return EINVAL;
                         }
                         rtnl_route_nh_set_weight(nexthop, weight_val);
