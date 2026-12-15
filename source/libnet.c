@@ -1336,6 +1336,23 @@ FREE_SOCKET:
         return err;
 }
 
+/* libnl compares only attributes present on the filter. A keyword with no
+ * value must not be skipped, or the delete matches every remaining route. */
+static int route_delete_is_keyword(const char *token)
+{
+        return token == NULL ||
+                strcmp(token, "-4") == 0 || strcmp(token, "4") == 0 ||
+                strcmp(token, "inet") == 0 ||
+                strcmp(token, "-6") == 0 || strcmp(token, "6") == 0 ||
+                strcmp(token, "inet6") == 0 ||
+                strcmp(token, "default") == 0 ||
+                strcmp(token, "dev") == 0 || strcmp(token, "via") == 0 ||
+                strcmp(token, "src") == 0 || strcmp(token, "metric") == 0 ||
+                strcmp(token, "mtu") == 0 || strcmp(token, "table") == 0 ||
+                strcmp(token, "proto") == 0 || strcmp(token, "protocol") == 0 ||
+                strcmp(token, "scope") == 0 || strcmp(token, "type") == 0;
+}
+
 static void route_delete_cb(struct nl_object *obj, void *arg)
 {
         struct rtnl_route *route = (struct rtnl_route *) obj;
@@ -1349,13 +1366,19 @@ static void route_delete_cb(struct nl_object *obj, void *arg)
 /**
  * @brief Delete routing table entry.
  *
- * @param args Routing configuration [default, device, table, via].
+ * @param args Destination plus optional filters [default or prefix, device, table, via].
+ *        A destination is required. An option keyword without its value is rejected.
  * @return libnet_status Status of the operation.
  */
 /*C003*/
 /*H003*/
 libnet_status route_delete(char *args)
 {
+        if (args == NULL) {
+                CNL_LOG_ERROR("Route delete requires a destination\n");
+                return CNL_STATUS_FAILURE;
+        }
+
         CNL_LOG_INFO("Entering with args: '%s'\n", args);
 
         struct nl_sock *sock;
@@ -1368,6 +1391,12 @@ libnet_status route_delete(char *args)
         char *saveptr;
         char nexthop[128]={0};
         char metric[64]={0};
+        int have_destination = 0;
+
+        if (str == NULL) {
+                CNL_LOG_ERROR("Unable to allocate route delete arguments\n");
+                return err;
+        }
 
         sock = libnet_alloc_socket();
         if (sock == NULL) {
@@ -1423,94 +1452,87 @@ libnet_status route_delete(char *args)
                                 CNL_LOG_ERROR("%s: Unable to parse dst field\n", args);
                                 goto FREE_ROUTE;
                         }
+                        have_destination = 1;
                 } else if(0 == strcmp(token, "dev")) {
                         token = strtok_r(NULL, " ", &saveptr);
-                        if (token != NULL) {
-                                if (!cnl_ifname_valid(token) ||
-                                    strchr(token, ',') != NULL ||
-                                    append_route_field(nexthop, sizeof(nexthop),
-                                                       "dev=", token) != 0) {
-                                        CNL_LOG_ERROR("Invalid or oversized route device\n");
-                                        goto FREE_ROUTE;
-                                }
+                        if (route_delete_is_keyword(token) ||
+                            !cnl_ifname_valid(token) ||
+                            strchr(token, ',') != NULL ||
+                            append_route_field(nexthop, sizeof(nexthop),
+                                               "dev=", token) != 0) {
+                                CNL_LOG_ERROR("Invalid or missing route device\n");
+                                goto FREE_ROUTE;
                         }
                 } else if(0 == strcmp(token, "via")) {
                         token = strtok_r(NULL, " ", &saveptr);
-                        if (token != NULL) {
-                                if (!cnl_config_token_valid(token) ||
-                                    append_route_field(nexthop, sizeof(nexthop),
-                                                       "via=", token) != 0) {
-                                        CNL_LOG_ERROR("Invalid or oversized route gateway\n");
-                                        goto FREE_ROUTE;
-                                }
+                        if (route_delete_is_keyword(token) ||
+                            !cnl_config_token_valid(token) ||
+                            append_route_field(nexthop, sizeof(nexthop),
+                                               "via=", token) != 0) {
+                                CNL_LOG_ERROR("Invalid or missing route gateway\n");
+                                goto FREE_ROUTE;
                         }
                 } else if(0 == strcmp(token, "src")) {
                         token = strtok_r(NULL, " ", &saveptr);
-                        if (token != NULL) {
-                                if (libnet_route_parse_pref_src(route, token) < 0) {
-                                        CNL_LOG_ERROR("%s: Unable to parse src field\n", args);
-                                        goto FREE_ROUTE;
-                                }
+                        if (route_delete_is_keyword(token) ||
+                            libnet_route_parse_pref_src(route, token) < 0) {
+                                CNL_LOG_ERROR("%s: Unable to parse src field\n", args);
+                                goto FREE_ROUTE;
                         }
                 } else if(0 == strcmp(token, "metric")) {
                         token = strtok_r(NULL, " ", &saveptr);
-                        if (token != NULL) {
-                                if (libnet_route_parse_prio(route, token) < 0) {
-                                        CNL_LOG_ERROR("%s: Unable to parse metric field\n", args);
-                                        goto FREE_ROUTE;
-                                }
+                        if (route_delete_is_keyword(token) ||
+                            libnet_route_parse_prio(route, token) < 0) {
+                                CNL_LOG_ERROR("%s: Unable to parse metric field\n", args);
+                                goto FREE_ROUTE;
                         }
                 } else if(0 == strcmp(token, "mtu")) {
                         token = strtok_r(NULL, " ", &saveptr);
-                        if (token != NULL) {
-                                if (!cnl_config_token_valid(token) ||
-                                    append_route_field(metric, sizeof(metric),
-                                                       "mtu=", token) != 0) {
-                                        CNL_LOG_ERROR("Invalid or oversized route MTU\n");
-                                        goto FREE_ROUTE;
-                                }
-                                if (libnet_route_parse_metric(route, metric) < 0) {
-                                        CNL_LOG_ERROR("%s: Unable to parse mtu field\n", args);
-                                        goto FREE_ROUTE;
-                                }
+                        if (route_delete_is_keyword(token) ||
+                            !cnl_config_token_valid(token) ||
+                            append_route_field(metric, sizeof(metric),
+                                               "mtu=", token) != 0) {
+                                CNL_LOG_ERROR("Invalid or missing route MTU\n");
+                                goto FREE_ROUTE;
+                        }
+                        if (libnet_route_parse_metric(route, metric) < 0) {
+                                CNL_LOG_ERROR("%s: Unable to parse mtu field\n", args);
+                                goto FREE_ROUTE;
                         }
                 } else if(0 == strcmp(token, "table")) {
                         token = strtok_r(NULL, " ", &saveptr);
-                        if (token != NULL) {
-                                if (libnet_route_parse_table(route, token) != 0) {
-                                        CNL_LOG_ERROR("%s: Unable to parse table field\n", args);
-                                        goto FREE_ROUTE;
-                                }
+                        if (route_delete_is_keyword(token) ||
+                            libnet_route_parse_table(route, token) != 0) {
+                                CNL_LOG_ERROR("%s: Unable to parse table field\n", args);
+                                goto FREE_ROUTE;
                         }
                 } else if(0 == strcmp(token, "proto") || 0 == strcmp(token, "protocol")) {
                         token = strtok_r(NULL, " ", &saveptr);
-                        if (token != NULL) {
-                                if (libnet_route_parse_protocol(route, token) != 0) {
-                                        CNL_LOG_ERROR("%s: Unable to parse proto field\n", args);
-                                        goto FREE_ROUTE;
-                                }
+                        if (route_delete_is_keyword(token) ||
+                            libnet_route_parse_protocol(route, token) != 0) {
+                                CNL_LOG_ERROR("%s: Unable to parse proto field\n", args);
+                                goto FREE_ROUTE;
                         }
                 } else if(0 == strcmp(token, "scope")) {
                         token = strtok_r(NULL, " ", &saveptr);
-                        if (token != NULL) {
-                                if (libnet_route_parse_scope(route, token) != 0) {
-                                        CNL_LOG_ERROR("%s: Unable to parse scope field\n", args);
-                                        goto FREE_ROUTE;
-                                }
+                        if (route_delete_is_keyword(token) ||
+                            libnet_route_parse_scope(route, token) != 0) {
+                                CNL_LOG_ERROR("%s: Unable to parse scope field\n", args);
+                                goto FREE_ROUTE;
                         }
                 } else if(0 == strcmp(token, "type")) {
                         token = strtok_r(NULL, " ", &saveptr);
-                        if (token != NULL) {
-                                if (libnet_route_parse_type(route, token) != 0) {
-                                        CNL_LOG_ERROR("%s: Unable to parse type field\n", args);
-                                        goto FREE_ROUTE;
-                                }
+                        if (route_delete_is_keyword(token) ||
+                            libnet_route_parse_type(route, token) != 0) {
+                                CNL_LOG_ERROR("%s: Unable to parse type field\n", args);
+                                goto FREE_ROUTE;
                         }
                } else  {
                         if (libnet_route_parse_dst(route, token) != 0) {
                                 CNL_LOG_ERROR("%s: Unable to parse dst field\n", args);
                                 goto FREE_ROUTE;
                         }
+                        have_destination = 1;
                 }
                 token = strtok_r(NULL, " ", &saveptr);
         }
@@ -1520,6 +1542,13 @@ libnet_status route_delete(char *args)
                         CNL_LOG_ERROR("%s: Unable to parse nexthop field\n", args);
                         goto FREE_ROUTE;
                 }
+        }
+
+        /* An unset destination is not compared by libnl, so the filter would
+         * match every route that shares the other fields. */
+        if (!have_destination) {
+                CNL_LOG_ERROR("Route delete requires a destination\n");
+                goto FREE_ROUTE;
         }
 
         nl_cache_foreach_filter(route_cache, OBJ_CAST(route), route_delete_cb, (void *)sock);

@@ -395,9 +395,10 @@ libnet_status route_add(char *args);
 
 /**
  * route_delete
- * @args: routing configuration [default, device, table, via]
+ * @args: destination plus optional filters [default or prefix, device, table, via]
  *
- * Delete routing table entry
+ * Delete one routing table entry. A destination is required. An option
+ * keyword without its value is rejected instead of being ignored.
  */
 libnet_status route_delete(char *args);
 
