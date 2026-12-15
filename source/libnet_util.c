@@ -44,17 +44,33 @@
 static int parse_unsigned_field(const char *input, unsigned long maximum,
                                 unsigned long *value)
 {
+        const char *start;
         char *end;
         unsigned long parsed;
 
-        if (input == NULL || input[0] == '\0' || !isdigit((unsigned char)input[0]))
+        if (input == NULL)
+                return -1;
+        start = input;
+        while (isspace((unsigned char)*start))
+                start++;
+        if (*start == '\0' || *start == '-')
                 return -1;
         errno = 0;
-        parsed = strtoul(input, &end, 0);
+        parsed = strtoul(start, &end, 0);
+        while (isspace((unsigned char)*end))
+                end++;
         if (errno == ERANGE || *end != '\0' || parsed > maximum)
                 return -1;
         *value = parsed;
         return 0;
+}
+
+/*H001*/
+static int input_starts_as_number(const char *input)
+{
+        while (isspace((unsigned char)*input))
+                input++;
+        return isdigit((unsigned char)*input) || *input == '+' || *input == '-';
 }
 
 /*H001*/
@@ -96,8 +112,18 @@ static int config_string_valid(const char *format, const char *percent,
         if (precision >= 0 && (size_t)precision >= sizeof(bounded) &&
             i == sizeof(bounded) - 1 && value[i] != '\0')
                 return 0;
-        if (config_string_is_ifname(format, percent))
-                return cnl_ifname_valid(bounded);
+        if (config_string_is_ifname(format, percent)) {
+                size_t position;
+
+                if (cnl_ifname_valid(bounded))
+                        return 1;
+                for (position = 0; position < i; position++) {
+                        unsigned char c = (unsigned char)bounded[position];
+                        if (c == '/' || c == ':' || isspace(c) || iscntrl(c))
+                                return 0;
+                }
+                return 1;
+        }
         if (i == 0)
                 return 1;
         return cnl_config_token_valid(bounded);
@@ -255,6 +281,32 @@ static int config_fields_valid(const char *format, va_list args)
 }
 
 /*H001*/
+static int config_output_fields_valid(const char *output)
+{
+        char copy[IP_ARG_SIZE];
+        char *saveptr = NULL;
+        char *token;
+
+        if (strnlen(output, sizeof(copy)) >= sizeof(copy))
+                return 0;
+        strncpy(copy, output, sizeof(copy));
+        copy[sizeof(copy) - 1] = '\0';
+
+        token = strtok_r(copy, " \t\r\n", &saveptr);
+        while (token != NULL) {
+                if (strcmp(token, "dev") == 0 ||
+                    strcmp(token, "iif") == 0 ||
+                    strcmp(token, "oif") == 0) {
+                        token = strtok_r(NULL, " \t\r\n", &saveptr);
+                        if (token == NULL || !cnl_ifname_valid(token))
+                                return 0;
+                }
+                token = strtok_r(NULL, " \t\r\n", &saveptr);
+        }
+        return 1;
+}
+
+/*H001*/
 int cnl_config_format(char *output, size_t output_size, const char *format, ...)
 {
         va_list args;
@@ -272,7 +324,8 @@ int cnl_config_format(char *output, size_t output_size, const char *format, ...)
         va_end(check);
         written = valid ? vsnprintf(output, output_size, format, args) : -1;
         va_end(args);
-        if (written < 0 || (size_t)written >= output_size) {
+        if (written < 0 || (size_t)written >= output_size ||
+            !config_output_fields_valid(output)) {
                 output[0] = '\0';
                 return -1;
         }
@@ -852,7 +905,7 @@ int libnet_route_parse_nexthop(struct rtnl_route *rt_route, char *subopts,
                         break;
 
                 case NEXTHOP_WEIGHT:
-                        if (parse_unsigned_field(tok_val, UINT32_MAX,
+                        if (parse_unsigned_field(tok_val, UINT8_MAX,
                                                  &weight_val) != 0) {
                                 CNL_LOG_ERROR("Invalid weight %s, not numeric\n", tok_val);
                                 return EINVAL;
@@ -922,7 +975,7 @@ int libnet_route_parse_protocol(struct rtnl_route *route, char *input_str)
         int protocol_id;
 
         if (parse_unsigned_field(input_str, UINT8_MAX, &numeric_val) != 0) {
-                if (isdigit((unsigned char)input_str[0])) {
+                if (input_starts_as_number(input_str)) {
                         CNL_LOG_ERROR("Invalid routing protocol %s\n", input_str);
                         return -1;
                 }
