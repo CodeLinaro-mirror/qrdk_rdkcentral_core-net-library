@@ -211,12 +211,18 @@ TEST(RouteNumericParsingRegressionTest, EnforcesCompleteRangeValidFields)
     EXPECT_NE(0, libnet_route_parse_protocol(route, "-1"));
     EXPECT_NE(0, libnet_route_parse_protocol(route, "10junk"));
 
-    EXPECT_EQ(0, libnet_route_parse_table(route, "0"));
-    EXPECT_EQ(0, libnet_route_parse_table(route, "0xffffffff"));
-    EXPECT_EQ(0, libnet_route_parse_table(route, "main"));
-    EXPECT_NE(0, libnet_route_parse_table(route, "4294967296"));
-    EXPECT_NE(0, libnet_route_parse_table(route, "-1"));
-    EXPECT_NE(0, libnet_route_parse_table(route, "missing"));
+    char table_zero[] = "0";
+    char table_max[] = "0xffffffff";
+    char table_main[] = "main";
+    char table_overflow[] = "4294967296";
+    char table_negative[] = "-1";
+    char table_missing[] = "missing";
+    EXPECT_EQ(0, libnet_route_parse_table(route, table_zero));
+    EXPECT_EQ(0, libnet_route_parse_table(route, table_max));
+    EXPECT_EQ(0, libnet_route_parse_table(route, table_main));
+    EXPECT_NE(0, libnet_route_parse_table(route, table_overflow));
+    EXPECT_NE(0, libnet_route_parse_table(route, table_negative));
+    EXPECT_NE(0, libnet_route_parse_table(route, table_missing));
 
     char valid_weight[] = "weight=255";
     char invalid_weight[] = "weight=256";
