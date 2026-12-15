@@ -2346,16 +2346,9 @@ int handle_neighbour_free_neigh(int argc, char *argv[]) {
         printf("Failed to initialize neighbour info structure.\n");
         return -1;
     }
-    int af_filter = AF_UNSPEC; // Use AF_UNSPEC to include all address families
-    int result = neighbour_get_list(neigh_info, NULL, NULL, af_filter);
     neighbour_free_neigh(neigh_info);
-    if (result == CNL_STATUS_SUCCESS) {
-        printf("Freed neighbour information successfully.\n");
-        return 0;
-    } else {
-        printf("Failed to retrieve and free neighbour information.\n");
-        return -1;
-    }
+    printf("Freed neighbour information successfully.\n");
+    return 0;
 }
 
 typedef struct {
