@@ -290,35 +290,19 @@ static int normalize_address_token(const char *token, char *output,
 static int normalize_route_destination(const char *token, char *output,
                                        size_t output_size)
 {
-    char address[INET6_ADDRSTRLEN] = {0};
-    char canonical[INET6_ADDRSTRLEN] = {0};
-    const char *slash = strchr(token, '/');
-    const char *suffix = slash == NULL ? "" : slash;
-    size_t address_length = slash == NULL ?
-                            strlen(token) : (size_t)(slash - token);
-    struct in_addr address4;
-    struct in6_addr address6;
-    int written;
+    char *slash;
 
     if (strcmp(token, "default") == 0) {
-        written = snprintf(output, output_size, "default");
+        int written = snprintf(output, output_size, "default");
         return written >= 0 && (size_t)written < output_size;
     }
-    if (address_length == 0 || address_length >= sizeof(address))
+    if (!normalize_address_token(token, output, output_size))
         return 0;
-    memcpy(address, token, address_length);
-    address[address_length] = '\0';
-    if (inet_pton(AF_INET, address, &address4) == 1) {
-        if (inet_ntop(AF_INET, &address4, canonical, sizeof(canonical)) == NULL)
-            return 0;
-    } else if (inet_pton(AF_INET6, address, &address6) == 1) {
-        if (inet_ntop(AF_INET6, &address6, canonical, sizeof(canonical)) == NULL)
-            return 0;
-    } else {
-        return 0;
-    }
-    written = snprintf(output, output_size, "%s%s", canonical, suffix);
-    return written >= 0 && (size_t)written < output_size;
+    slash = strchr(output, '/');
+    if (slash != NULL &&
+        strcmp(slash, strchr(output, ':') == NULL ? "/32" : "/128") == 0)
+        *slash = '\0';
+    return 1;
 }
 
 /*C001*/
