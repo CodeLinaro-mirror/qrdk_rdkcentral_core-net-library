@@ -216,6 +216,59 @@ TEST(RouteNumericParsingRegressionTest, EnforcesCompleteRangeValidFields)
     rtnl_route_put(route);
 }
 
+/*H004*/
+TEST(RouteTableRegressionTest, ResolvesIsolatedStatelessFixture)
+{
+    FILE *fixture = tmpfile();
+
+    ASSERT_NE(nullptr, fixture);
+
+    ASSERT_EQ(0, ftruncate(fileno(fixture), 0));
+    rewind(fixture);
+    ASSERT_GE(fputs(" 100 first\n"
+                    "200\tsecond # comment\n"
+                    "010 decimal\n"
+                    "08 eight\n"
+                    "0x10 hexadecimal\n"
+                    "300attached\n"
+                    "-1 negative\n"
+                    "+1 positive\n",
+                    fixture), 0);
+    ASSERT_EQ(0, fflush(fixture));
+
+    EXPECT_EQ(100, libnet_route_table_id_file("first", fixture));
+    EXPECT_EQ(200, libnet_route_table_id_file("second", fixture));
+    EXPECT_EQ(10, libnet_route_table_id_file("decimal", fixture));
+    EXPECT_EQ(8, libnet_route_table_id_file("eight", fixture));
+    EXPECT_EQ(16, libnet_route_table_id_file("hexadecimal", fixture));
+    EXPECT_EQ(-1, libnet_route_table_id_file("attached", fixture));
+    EXPECT_EQ(-1, libnet_route_table_id_file("negative", fixture));
+    EXPECT_EQ(-1, libnet_route_table_id_file("positive", fixture));
+    EXPECT_EQ(-1, libnet_route_table_id_file("missing", fixture));
+    EXPECT_EQ(254, libnet_route_table_id_file("main", fixture));
+
+    ASSERT_EQ(0, ftruncate(fileno(fixture), 0));
+    rewind(fixture);
+    ASSERT_GE(fputs("301 first\n101 late\n", fixture), 0);
+    ASSERT_EQ(0, fflush(fixture));
+    EXPECT_EQ(301, libnet_route_table_id_file("first", fixture));
+    EXPECT_EQ(101, libnet_route_table_id_file("late", fixture));
+
+    ASSERT_EQ(0, ftruncate(fileno(fixture), 0));
+    rewind(fixture);
+    ASSERT_GE(fputs("254 main\n252 compat\n", fixture), 0);
+    ASSERT_EQ(0, fflush(fixture));
+    EXPECT_EQ(-1, libnet_route_table_id_file("first", fixture));
+    EXPECT_EQ(-1, libnet_route_table_id_file("late", fixture));
+    EXPECT_EQ(254, libnet_route_table_id_file("MAIN", fixture));
+    EXPECT_EQ(252, libnet_route_table_id_file("COMPAT", fixture));
+
+    EXPECT_EQ(254, libnet_route_table_id_file("main", NULL));
+    EXPECT_EQ(160, libnet_route_table_id_file("160", NULL));
+    EXPECT_EQ(-1, libnet_route_table_id_file("missing", NULL));
+    EXPECT_EQ(0, fclose(fixture));
+}
+
 /*C001*/
 TEST(InterfaceNameRegressionTest, PreservesKernelValidNames)
 {

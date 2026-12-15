@@ -19,6 +19,9 @@
 #ifndef _LIBNET_UTILS_H
 #define _LIBNET_UTILS_H
 
+#include <stdint.h>
+#include <stdio.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -108,6 +111,9 @@ int libnet_route_parse_scope(struct rtnl_route *route, char *input_str);
 int libnet_route_parse_src(struct rtnl_route *route, char *args);
 
 int libnet_route_parse_table(struct rtnl_route *route, char *input_str);
+
+/*H004*/
+int64_t libnet_route_table_id_file(const char *name, FILE *file);
 
 /*H004*/
 int64_t libnet_route_table_id(const char *name);
