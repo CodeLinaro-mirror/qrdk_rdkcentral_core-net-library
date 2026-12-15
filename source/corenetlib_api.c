@@ -243,25 +243,81 @@ static int text_has_address(const char *text, const char *address)
 static int normalize_address_token(const char *token, char *output,
                                    size_t output_size)
 {
+    char address[INET6_ADDRSTRLEN] = {0};
+    char canonical[INET6_ADDRSTRLEN] = {0};
+    const char *slash;
     const char *suffix = "";
+    size_t address_length;
+    int family;
     int written;
+    struct in_addr address4;
+    struct in6_addr address6;
 
     if (token == NULL || output == NULL || output_size == 0)
         return 0;
-    if (strchr(token, '/') != NULL)
-        suffix = "";
-    else {
-        struct in_addr address4;
-        struct in6_addr address6;
-
-        if (inet_pton(AF_INET, token, &address4) == 1)
-            suffix = "/32";
-        else if (inet_pton(AF_INET6, token, &address6) == 1)
-            suffix = "/128";
-        else
-            return 0;
+    slash = strchr(token, '/');
+    if (slash != NULL) {
+        address_length = (size_t)(slash - token);
+        suffix = slash;
+    } else {
+        address_length = strlen(token);
     }
-    written = snprintf(output, output_size, "%s%s", token, suffix);
+    if (address_length == 0 || address_length >= sizeof(address))
+        return 0;
+    memcpy(address, token, address_length);
+    address[address_length] = '\0';
+
+    if (inet_pton(AF_INET, address, &address4) == 1) {
+        family = AF_INET;
+        if (inet_ntop(family, &address4, canonical, sizeof(canonical)) == NULL)
+            return 0;
+        if (slash == NULL)
+            suffix = "/32";
+    } else if (inet_pton(AF_INET6, address, &address6) == 1) {
+        family = AF_INET6;
+        if (inet_ntop(family, &address6, canonical, sizeof(canonical)) == NULL)
+            return 0;
+        if (slash == NULL)
+            suffix = "/128";
+    } else {
+        return 0;
+    }
+    written = snprintf(output, output_size, "%s%s", canonical, suffix);
+    return written >= 0 && (size_t)written < output_size;
+}
+
+/*C001*/
+static int normalize_route_destination(const char *token, char *output,
+                                       size_t output_size)
+{
+    char address[INET6_ADDRSTRLEN] = {0};
+    char canonical[INET6_ADDRSTRLEN] = {0};
+    const char *slash = strchr(token, '/');
+    const char *suffix = slash == NULL ? "" : slash;
+    size_t address_length = slash == NULL ?
+                            strlen(token) : (size_t)(slash - token);
+    struct in_addr address4;
+    struct in6_addr address6;
+    int written;
+
+    if (strcmp(token, "default") == 0) {
+        written = snprintf(output, output_size, "default");
+        return written >= 0 && (size_t)written < output_size;
+    }
+    if (address_length == 0 || address_length >= sizeof(address))
+        return 0;
+    memcpy(address, token, address_length);
+    address[address_length] = '\0';
+    if (inet_pton(AF_INET, address, &address4) == 1) {
+        if (inet_ntop(AF_INET, &address4, canonical, sizeof(canonical)) == NULL)
+            return 0;
+    } else if (inet_pton(AF_INET6, address, &address6) == 1) {
+        if (inet_ntop(AF_INET6, &address6, canonical, sizeof(canonical)) == NULL)
+            return 0;
+    } else {
+        return 0;
+    }
+    written = snprintf(output, output_size, "%s%s", canonical, suffix);
     return written >= 0 && (size_t)written < output_size;
 }
 
@@ -295,13 +351,21 @@ static int line_has_pair(const char *line, const char *name,
 /*C001*/
 static int link_flags_have_up(const char *output)
 {
-    const char *start = strchr(output, '<');
+    const char *index_end = strchr(output, ':');
+    const char *name_end;
+    const char *start;
     const char *end;
     char flags[256];
     size_t length;
     char *saveptr;
     char *flag;
 
+    if (index_end == NULL)
+        return 0;
+    name_end = strchr(index_end + 1, ':');
+    if (name_end == NULL)
+        return 0;
+    start = strchr(name_end + 1, '<');
     if (start == NULL || (end = strchr(start, '>')) == NULL)
         return 0;
     length = (size_t)(end - start - 1);
@@ -350,20 +414,20 @@ static int route_line_matches(const char *line, const char *dest_prefix,
     char second[128] = {0};
     int leading_type = 0;
 
+    if (sscanf(line, "%127s %127s", first, second) < 1)
+        return 0;
+    leading_type = strcmp(first, "unreachable") == 0 ||
+                   strcmp(first, "prohibit") == 0 ||
+                   strcmp(first, "blackhole") == 0 ||
+                   strcmp(first, "throw") == 0 ||
+                   strcmp(first, "nat") == 0 ||
+                   strcmp(first, "local") == 0 ||
+                   strcmp(first, "broadcast") == 0 ||
+                   strcmp(first, "multicast") == 0;
+    if (leading_type && type[0] && strcmp(first, type) != 0)
+        return 0;
     if (dest_prefix[0]) {
-        if (sscanf(line, "%127s %127s", first, second) < 1)
-            return 0;
-        leading_type = strcmp(first, "unreachable") == 0 ||
-                       strcmp(first, "prohibit") == 0 ||
-                       strcmp(first, "blackhole") == 0 ||
-                       strcmp(first, "throw") == 0 ||
-                       strcmp(first, "nat") == 0 ||
-                       strcmp(first, "local") == 0 ||
-                       strcmp(first, "broadcast") == 0 ||
-                       strcmp(first, "multicast") == 0;
         if (leading_type) {
-            if (type[0] && strcmp(first, type) != 0)
-                return 0;
             if (strcmp(second, dest_prefix) != 0)
                 return 0;
         } else if (strcmp(first, dest_prefix) != 0) {
@@ -373,10 +437,14 @@ static int route_line_matches(const char *line, const char *dest_prefix,
     if (!line_has_pair(line, "dev", dev) ||
         !line_has_pair(line, "via", via) ||
         !line_has_pair(line, "src", src) ||
-        !line_has_pair(line, "metric", metric) ||
         !line_has_pair(line, "mtu", mtu) ||
         !line_has_pair(line, "proto", proto) ||
         !line_has_pair(line, "scope", scope))
+        return 0;
+    if (metric[0] &&
+        !(strcmp(metric, "0") == 0 &&
+          strstr(line, " metric ") == NULL) &&
+        !line_has_pair(line, "metric", metric))
         return 0;
     if (type[0] && !(strcmp(type, "unicast") == 0 && !leading_type) &&
         (leading_type ? strcmp(first, type) != 0 :
@@ -954,8 +1022,9 @@ int handle_route_add(int argc, char *argv[]) {
             strncpy(scope, token, sizeof(scope) - 1);
         } else if (strcmp(token, "type") == 0 && (token = strtok(NULL, " "))) {
             strncpy(type, token, sizeof(type) - 1);
-        } else if (strcmp(token, "default") == 0 || strchr(token, '/')) {
-            strncpy(dest_prefix, token, sizeof(dest_prefix) - 1);
+        } else {
+            normalize_route_destination(token, dest_prefix,
+                                        sizeof(dest_prefix));
         }
         token = strtok(NULL, " ");
     }
@@ -1027,8 +1096,9 @@ int handle_route_delete(int argc, char *argv[]) {
             strncpy(scope, token, sizeof(scope) - 1);
         } else if (strcmp(token, "type") == 0 && (token = strtok(NULL, " "))) {
             strncpy(type, token, sizeof(type) - 1);
-        } else if (strcmp(token, "default") == 0 || strchr(token, '/')) {
-            strncpy(dest_prefix, token, sizeof(dest_prefix) - 1);
+        } else {
+            normalize_route_destination(token, dest_prefix,
+                                        sizeof(dest_prefix));
         }
         token = strtok(NULL, " ");
     }
