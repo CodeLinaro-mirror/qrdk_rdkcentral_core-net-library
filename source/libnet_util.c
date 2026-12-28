@@ -17,6 +17,8 @@
  */
 
 #include <errno.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <netlink/route/neighbour.h>
@@ -30,6 +32,25 @@
 #include "libnet_util.h"
 
 /************** Common helpers ******************/
+
+static int libnet_parse_unsigned(const char *input, unsigned long maximum,
+                                 unsigned long *output)
+{
+        char *scan_end;
+        unsigned long value;
+
+        if (input == NULL || *input < '0' || *input > '9')
+                return -1;
+
+        errno = 0;
+        value = strtoul(input, &scan_end, 0);
+        if (scan_end == input || *scan_end != '\0' ||
+            errno == ERANGE || value > maximum)
+                return -1;
+
+        *output = value;
+        return 0;
+}
 
 int libnet_connect(struct nl_sock *socket, int proto)
 {
@@ -406,7 +427,6 @@ int libnet_route_parse_metric(struct rtnl_route *route, char *options)
 
                 const char *metric_name;
                 const char *metric_str;
-                char *parse_tail;
                 unsigned long metric_val;
                 char *eq;
                 size_t i;
@@ -434,8 +454,8 @@ int libnet_route_parse_metric(struct rtnl_route *route, char *options)
                         return -EINVAL;
                 }
 
-                metric_val = strtoul(metric_str, &parse_tail, 0);
-                if (parse_tail == metric_str) {
+                if (libnet_parse_unsigned(metric_str, UINT32_MAX,
+                                          &metric_val) != 0) {
                         CNL_LOG_ERROR("Metric \"%s\" value \"%s\" is not a valid integer\n",
                                 metric_name, metric_str);
                         return -EINVAL;
@@ -476,7 +496,6 @@ int libnet_route_parse_nexthop(struct rtnl_route *rt_route, char *subopts,
         unsigned long weight_val;
         struct rtnl_nexthop *nexthop;
         char *tok_val;
-        char *scan_end;
         struct nl_addr *nh_addr;
         int link_idx;
         int status = 0;
@@ -532,9 +551,10 @@ int libnet_route_parse_nexthop(struct rtnl_route *rt_route, char *subopts,
                         break;
 
                 case NEXTHOP_WEIGHT:
-                        weight_val = strtoul(tok_val, &scan_end, 0);
-                        if (scan_end == tok_val) {
+                        if (libnet_parse_unsigned(tok_val, UINT8_MAX,
+                                                  &weight_val) != 0) {
                                 CNL_LOG_ERROR("Invalid weight %s, not numeric\n", tok_val);
+                                rtnl_route_nh_free(nexthop);
                                 return EINVAL;
                         }
                         rtnl_route_nh_set_weight(nexthop, weight_val);
@@ -580,10 +600,8 @@ FREE_ADDR:
 int libnet_route_parse_prio(struct rtnl_route *route, char *input_str)
 {
         unsigned long numeric_val;
-        char *scan_end;
 
-        numeric_val = strtoul(input_str, &scan_end, 0);
-        if (scan_end == input_str) {
+        if (libnet_parse_unsigned(input_str, UINT32_MAX, &numeric_val) != 0) {
                 CNL_LOG_ERROR("Priority must be a valid decimal or hex integer\n");
                 return -1;
         }
@@ -599,11 +617,9 @@ int libnet_route_parse_prio(struct rtnl_route *route, char *input_str)
 int libnet_route_parse_protocol(struct rtnl_route *route, char *input_str)
 {
         unsigned long numeric_val;
-        char *scan_end;
         int protocol_id;
 
-        numeric_val = strtoul(input_str, &scan_end, 0);
-        if (scan_end == input_str) {
+        if (input_str == NULL || *input_str < '0' || *input_str > '9') {
                 if ((protocol_id = rtnl_route_str2proto(input_str)) < 0) {
                         CNL_LOG_ERROR("Routing protocol \"%s\" is not known to the kernel\n",
                                 input_str);
@@ -611,7 +627,13 @@ int libnet_route_parse_protocol(struct rtnl_route *route, char *input_str)
                 }
         }
         else {
-                protocol_id = numeric_val;
+                if (libnet_parse_unsigned(input_str, UINT8_MAX,
+                                          &numeric_val) != 0) {
+                        CNL_LOG_ERROR("Routing protocol \"%s\" is invalid\n",
+                                      input_str);
+                        return -1;
+                }
+                protocol_id = (int)numeric_val;
         }
 
         rtnl_route_set_protocol(route, protocol_id);
@@ -669,7 +691,6 @@ FREE_ADDR:
 int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
 {
         unsigned long numeric_val;
-        char *scan_end;
         char *str_start;
         char *str_end;
         int table_id;
@@ -699,11 +720,8 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
                 return EINVAL;
         }
 
-        numeric_val = strtoul(str_start, &scan_end, 0);
-
-        /* Treat as numeric only if entire string is consumed
-         * Now input is already trimmed, so this works correctly */
-        if (scan_end == str_start || *scan_end != '\0') {
+        if (libnet_parse_unsigned(str_start, UINT32_MAX,
+                                  &numeric_val) != 0) {
                 /* Not a pure number, try standard table names first */
                 table_id = rtnl_route_str2table(str_start);
                 if (table_id < 0) {
@@ -728,7 +746,7 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
                 }
         }
         else {
-                table_id = numeric_val;
+                table_id = (int)numeric_val;
         }
 
         rtnl_route_set_table(rt_route, table_id);
