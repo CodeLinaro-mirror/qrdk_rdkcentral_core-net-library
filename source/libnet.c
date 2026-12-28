@@ -123,6 +123,12 @@ libnet_status file_read(const char *file_name, char *buf, size_t count)
         FILE *fp;
         libnet_status err = CNL_STATUS_FAILURE;
         errno_t rc;
+        size_t read_count;
+        int next;
+
+        /*H007*/
+        if (file_name == NULL || buf == NULL || count < 2)
+                return err;
 
         rc = memset_s(buf, count, 0, count);
         ERR_CHK(rc);
@@ -130,8 +136,29 @@ libnet_status file_read(const char *file_name, char *buf, size_t count)
         fp = fopen(file_name, "r");
         if(NULL == fp)
                 return err;
-        if(0 <= fread(buf, sizeof(char), count, fp))
-                err = CNL_STATUS_SUCCESS;
+
+        read_count = fread(buf, sizeof(char), count - 1, fp);
+        if (ferror(fp) || read_count == 0) {
+                fclose(fp);
+                return err;
+        }
+
+        next = fgetc(fp);
+        if (next != EOF && next != '\n') {
+                fclose(fp);
+                CNL_LOG_ERROR("Read buffer is too small for %s\n", file_name);
+                return err;
+        }
+        if (next == '\n' && fgetc(fp) != EOF) {
+                fclose(fp);
+                CNL_LOG_ERROR("Read buffer is too small for %s\n", file_name);
+                return err;
+        }
+
+        if (buf[read_count - 1] == '\n')
+                read_count--;
+        buf[read_count] = '\0';
+        err = CNL_STATUS_SUCCESS;
         fclose(fp);
 
         return err;
@@ -735,6 +762,8 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
 
         if (!cnl_ifname_valid(if_name))
                 return CNL_STATUS_FAILURE;
+        if (size < 18)
+                return CNL_STATUS_FAILURE;
 
         rc = sprintf_s(file_name, sizeof(file_name), "/sys/class/net/%s/address", if_name);
         if (rc < EOK) {
@@ -743,13 +772,8 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
         }
 
         err = file_read(file_name, mac, size);
-        if (err != CNL_STATUS_FAILURE) {
-                while (*mac != '\0')
-                        mac++;
-                if (*(--mac) == '\n')
-                        *mac = '\0';
-        }
-        return err;
+        return err == CNL_STATUS_SUCCESS && strlen(mac) == 17 ?
+                CNL_STATUS_SUCCESS : CNL_STATUS_FAILURE;
 }
 
 /**
