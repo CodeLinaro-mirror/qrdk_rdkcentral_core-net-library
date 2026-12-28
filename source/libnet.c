@@ -2164,6 +2164,9 @@ static void bridge_get_slave_name_cb(struct nl_object *match, void *arg)
         struct bridge_info *bridge = arg;
         char name[IFNAMSIZ] = {0};
 
+        if (bridge->slave_count < 0)
+                return;
+
         ifindex = rtnl_link_get_ifindex((struct rtnl_link *)match);
         if (0 >= ifindex)
                 return;
@@ -2173,6 +2176,7 @@ static void bridge_get_slave_name_cb(struct nl_object *match, void *arg)
         /*H005*/
         if (bridge->slave_count >= MAX_SLAVE_COUNT) {
                 CNL_LOG_ERROR("Too many bridge slaves while reading %s\n", name);
+                bridge->slave_count = -1;
                 return;
         }
         bridge->slave_name[bridge->slave_count++] = strdup(name);
@@ -2227,6 +2231,11 @@ libnet_status bridge_get_info(char *bridge_name, struct bridge_info *bridge)
                                 (void *)bridge);
 
         rtnl_link_put(link);
+        if (bridge->slave_count < 0) {
+                bridge->slave_count = MAX_SLAVE_COUNT;
+                bridge_free_info(bridge);
+                goto FREE_CACHE;
+        }
         err = CNL_STATUS_SUCCESS;
 FREE_CACHE:
         nl_cache_free(link_cache);
