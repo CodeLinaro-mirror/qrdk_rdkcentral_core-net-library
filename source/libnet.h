@@ -21,7 +21,10 @@
 #if !defined(_LINUX_IF_H) && !defined(_NET_IF_H)
 #include <net/if.h>
 #endif
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdint.h>
+#include <string.h>
 #define IP_ARG_SIZE 512
 
 /*
@@ -37,6 +40,93 @@
 #define NEIGH_STATE_PERMANENT    0x80
 #define NEIGH_STATE_NONE         0x00
 #endif
+
+/*H001*/
+static inline int cnl_config_token_valid(const char *token)
+{
+        const unsigned char *p = (const unsigned char *)token;
+
+        if (p == NULL || *p == '\0')
+                return 0;
+
+        while (*p != '\0') {
+                if ((*p >= '0' && *p <= '9') ||
+                    (*p >= 'A' && *p <= 'Z') ||
+                    (*p >= 'a' && *p <= 'z') ||
+                    strchr("_.:/-", *p) != NULL) {
+                        p++;
+                        continue;
+                }
+                return 0;
+        }
+        return 1;
+}
+
+static inline int cnl_config_format(char *output, size_t output_size,
+                                    const char *format, ...)
+{
+        va_list args;
+        const char *p;
+        size_t used = 0;
+        int written;
+
+        if (output == NULL || output_size == 0 || format == NULL)
+                return -1;
+
+        va_start(args, format);
+        for (p = format; *p != '\0'; p++) {
+                if (*p != '%') {
+                        if (used + 1 >= output_size)
+                                goto invalid;
+                        output[used++] = *p;
+                        continue;
+                }
+
+                p++;
+                if (*p == '%') {
+                        if (used + 1 >= output_size)
+                                goto invalid;
+                        output[used++] = '%';
+                } else if (*p == 's') {
+                        const char *value = va_arg(args, const char *);
+                        if (!cnl_config_token_valid(value))
+                                goto invalid;
+                        written = snprintf(output + used, output_size - used,
+                                           "%s", value);
+                        if (written < 0 ||
+                            (size_t)written >= output_size - used)
+                                goto invalid;
+                        used += (size_t)written;
+                } else if (*p == 'd') {
+                        int value = va_arg(args, int);
+                        written = snprintf(output + used, output_size - used,
+                                           "%d", value);
+                        if (written < 0 ||
+                            (size_t)written >= output_size - used)
+                                goto invalid;
+                        used += (size_t)written;
+                } else if (*p == 'u') {
+                        unsigned int value = va_arg(args, unsigned int);
+                        written = snprintf(output + used, output_size - used,
+                                           "%u", value);
+                        if (written < 0 ||
+                            (size_t)written >= output_size - used)
+                                goto invalid;
+                        used += (size_t)written;
+                } else {
+                        goto invalid;
+                }
+        }
+
+        output[used] = '\0';
+        va_end(args);
+        return (int)used;
+
+invalid:
+        output[0] = '\0';
+        va_end(args);
+        return -1;
+}
 
 typedef enum {
         CNL_STATUS_SUCCESS = 0,
@@ -328,10 +418,10 @@ libnet_status interface_get_stats(cnl_ifstats_mask ifstats_mask, const char* if_
 libnet_status addr_add(char *args);
 
 #define addr_add_va_arg(FMT, ...) ({                                   \
-                        int _ret;                                      \
+                        int _ret = CNL_STATUS_FAILURE;                  \
                         char _buf[IP_ARG_SIZE];                        \
-                        snprintf(_buf,sizeof(_buf),FMT, __VA_ARGS__);  \
-                        _ret = addr_add(_buf);                         \
+                        if (cnl_config_format(_buf, sizeof(_buf), FMT, __VA_ARGS__) >= 0) \
+                                _ret = addr_add(_buf);                  \
                         _ret;                                          \
                 })
 
@@ -347,10 +437,10 @@ libnet_status addr_add(char *args);
 libnet_status addr_delete(char *args);
 
 #define addr_delete_va_arg(FMT, ...) ({                                \
-                        int _ret;                                      \
+                        int _ret = CNL_STATUS_FAILURE;                  \
                         char _buf[IP_ARG_SIZE];                        \
-                        snprintf(_buf,sizeof(_buf),FMT, __VA_ARGS__);  \
-                        _ret = addr_delete(_buf);                      \
+                        if (cnl_config_format(_buf, sizeof(_buf), FMT, __VA_ARGS__) >= 0) \
+                                _ret = addr_delete(_buf);               \
                         _ret;                                          \
                 })
 
@@ -374,10 +464,10 @@ libnet_status addr_derive_broadcast(char *ip, unsigned int prefix_len, char *bca
 libnet_status route_add(char *args);
 
 #define route_add_va_arg(FMT, ...) ({                                  \
-                        int _ret;                                      \
+                        int _ret = CNL_STATUS_FAILURE;                  \
                         char _buf[IP_ARG_SIZE];                        \
-                        snprintf(_buf,sizeof(_buf),FMT, __VA_ARGS__);  \
-                        _ret = route_add(_buf);                        \
+                        if (cnl_config_format(_buf, sizeof(_buf), FMT, __VA_ARGS__) >= 0) \
+                                _ret = route_add(_buf);                 \
                         _ret;                                          \
                 })
 
@@ -390,10 +480,10 @@ libnet_status route_add(char *args);
 libnet_status route_delete(char *args);
 
 #define route_delete_va_arg(FMT, ...) ({                               \
-                        int _ret;                                      \
+                        int _ret = CNL_STATUS_FAILURE;                  \
                         char _buf[IP_ARG_SIZE];                        \
-                        snprintf(_buf,sizeof(_buf),FMT, __VA_ARGS__);  \
-                        _ret = route_delete(_buf);                     \
+                        if (cnl_config_format(_buf, sizeof(_buf), FMT, __VA_ARGS__) >= 0) \
+                                _ret = route_delete(_buf);              \
                         _ret;                                          \
                 })
 
@@ -406,10 +496,10 @@ libnet_status route_delete(char *args);
 libnet_status rule_add(char *arg);
 
 #define rule_add_va_arg(FMT, ...) ({                                   \
-                        int _ret;                                      \
+                        int _ret = CNL_STATUS_FAILURE;                  \
                         char _buf[IP_ARG_SIZE];                        \
-                        snprintf(_buf,sizeof(_buf),FMT, __VA_ARGS__);  \
-                        _ret = rule_add(_buf);                         \
+                        if (cnl_config_format(_buf, sizeof(_buf), FMT, __VA_ARGS__) >= 0) \
+                                _ret = rule_add(_buf);                  \
                         _ret;                                          \
                 })
 
@@ -422,10 +512,10 @@ libnet_status rule_add(char *arg);
 libnet_status rule_delete(char *arg);
 
 #define rule_delete_va_arg(FMT, ...) ({                                \
-                        int _ret;                                      \
+                        int _ret = CNL_STATUS_FAILURE;                  \
                         char _buf[IP_ARG_SIZE];                        \
-                        snprintf(_buf,sizeof(_buf),FMT, __VA_ARGS__);  \
-                        _ret = rule_delete(_buf);                      \
+                        if (cnl_config_format(_buf, sizeof(_buf), FMT, __VA_ARGS__) >= 0) \
+                                _ret = rule_delete(_buf);               \
                         _ret;                                          \
                 })
 

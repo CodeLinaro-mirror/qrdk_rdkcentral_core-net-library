@@ -20,6 +20,7 @@
 #include <sys/ioctl.h>
 #include <net/if_arp.h>
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <errno.h>
 #include <string.h>
 
@@ -41,6 +42,36 @@ struct neighbour_cb_data {
     };
 
 FILE *libnet_flog = NULL;
+
+/*C001*/
+static int cnl_ifname_valid(const char *name)
+{
+        size_t len;
+        const char *p;
+
+        if (name == NULL || (len = strlen(name)) == 0 || len >= IFNAMSIZ ||
+            strstr(name, "..") != NULL)
+                return 0;
+
+        for (p = name; *p != '\0'; p++) {
+                if (!isalnum((unsigned char)*p) && strchr("_.:-", *p) == NULL)
+                        return 0;
+        }
+        return 1;
+}
+
+/*C003*/
+/*H003*/
+static int append_route_field(char *output, size_t output_size,
+                              const char *prefix, const char *token)
+{
+        size_t used = strlen(output);
+        int written = snprintf(output + used, output_size - used,
+                               "%s%s,", prefix, token);
+
+        return written < 0 || (size_t)written >= output_size - used ?
+                -1 : 0;
+}
 
 /**
  * set_log_fd
@@ -456,6 +487,9 @@ libnet_status bridge_set_stp(const char *bridge_name, char *val)
         int stp_state;
         errno_t rc;
 
+        if (!cnl_ifname_valid(bridge_name))
+                return CNL_STATUS_FAILURE;
+
         if (len == 3)
         {
                 off = (strncmp(val, "off", 3) == 0 ? 1 : 0);
@@ -647,6 +681,9 @@ int interface_exist(const char *if_name)
         char file_name[64] = {0};
         errno_t rc;
 
+        if (!cnl_ifname_valid(if_name))
+                return CNL_STATUS_FAILURE;
+
         rc = sprintf_s(file_name, sizeof(file_name), "/sys/class/net/%s", if_name);
         if (rc < EOK) {
                 ERR_CHK(rc);
@@ -670,6 +707,9 @@ libnet_status interface_set_mtu(const char *if_name, char *val)
         char file_name[64] = {0};
         errno_t rc;
 
+        if (!cnl_ifname_valid(if_name))
+                return CNL_STATUS_FAILURE;
+
         rc = sprintf_s(file_name, sizeof(file_name), "/sys/class/net/%s/mtu", if_name);
         if (rc < EOK) {
                 ERR_CHK(rc);
@@ -692,6 +732,9 @@ libnet_status interface_get_mac(const char *if_name, char *mac, size_t size)
         char file_name[64] = {0};
         libnet_status err = CNL_STATUS_FAILURE;
         errno_t rc;
+
+        if (!cnl_ifname_valid(if_name))
+                return CNL_STATUS_FAILURE;
 
         rc = sprintf_s(file_name, sizeof(file_name), "/sys/class/net/%s/address", if_name);
         if (rc < EOK) {
@@ -1101,7 +1144,7 @@ libnet_status route_add(char *args)
         char *str = strdup(args);
         char *token;
         char *saveptr;
-        char nexthop[64]={0};
+        char nexthop[128]={0};
         char metric[64]={0};
 
         sock = libnet_alloc_socket();
@@ -1155,16 +1198,22 @@ libnet_status route_add(char *args)
                 } else if(0 == strcmp(token, "dev")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(nexthop,"dev=");
-                                strcat(nexthop,token);
-                                strcat(nexthop,",");
+                                if (!cnl_ifname_valid(token) ||
+                                    append_route_field(nexthop, sizeof(nexthop),
+                                                       "dev=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid route device\n");
+                                        goto FREE_ROUTE;
+                                }
                         }
                 } else if(0 == strcmp(token, "via")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(nexthop,"via=");
-                                strcat(nexthop,token);
-                                strcat(nexthop,",");
+                                if (!cnl_config_token_valid(token) ||
+                                    append_route_field(nexthop, sizeof(nexthop),
+                                                       "via=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid route gateway\n");
+                                        goto FREE_ROUTE;
+                                }
                         }
                 } else if(0 == strcmp(token, "src")) {
                         token = strtok_r(NULL, " ", &saveptr);
@@ -1185,9 +1234,12 @@ libnet_status route_add(char *args)
                 } else if(0 == strcmp(token, "mtu")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(metric,"mtu=");
-                                strcat(metric,token);
-                                strcat(metric,",");
+                                if (!cnl_config_token_valid(token) ||
+                                    append_route_field(metric, sizeof(metric),
+                                                       "mtu=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid route MTU\n");
+                                        goto FREE_ROUTE;
+                                }
                                 if (libnet_route_parse_metric(route, metric) < 0) {
                                         CNL_LOG_ERROR("%s: Unable to parse mtu field\n", args);
                                         goto FREE_ROUTE;
@@ -1287,7 +1339,7 @@ libnet_status route_delete(char *args)
         char *str = strdup(args);
         char *token;
         char *saveptr;
-        char nexthop[64]={0};
+        char nexthop[128]={0};
         char metric[64]={0};
 
         sock = libnet_alloc_socket();
@@ -1347,16 +1399,22 @@ libnet_status route_delete(char *args)
                 } else if(0 == strcmp(token, "dev")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(nexthop,"dev=");
-                                strcat(nexthop,token);
-                                strcat(nexthop,",");
+                                if (!cnl_ifname_valid(token) ||
+                                    append_route_field(nexthop, sizeof(nexthop),
+                                                       "dev=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid route device\n");
+                                        goto FREE_ROUTE;
+                                }
                         }
                 } else if(0 == strcmp(token, "via")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(nexthop,"via=");
-                                strcat(nexthop,token);
-                                strcat(nexthop,",");
+                                if (!cnl_config_token_valid(token) ||
+                                    append_route_field(nexthop, sizeof(nexthop),
+                                                       "via=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid route gateway\n");
+                                        goto FREE_ROUTE;
+                                }
                         }
                 } else if(0 == strcmp(token, "src")) {
                         token = strtok_r(NULL, " ", &saveptr);
@@ -1377,9 +1435,12 @@ libnet_status route_delete(char *args)
                 } else if(0 == strcmp(token, "mtu")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                strcat(metric,"mtu=");
-                                strcat(metric,token);
-                                strcat(metric,",");
+                                if (!cnl_config_token_valid(token) ||
+                                    append_route_field(metric, sizeof(metric),
+                                                       "mtu=", token) != 0) {
+                                        CNL_LOG_ERROR("Invalid route MTU\n");
+                                        goto FREE_ROUTE;
+                                }
                                 if (libnet_route_parse_metric(route, metric) < 0) {
                                         CNL_LOG_ERROR("%s: Unable to parse mtu field\n", args);
                                         goto FREE_ROUTE;
