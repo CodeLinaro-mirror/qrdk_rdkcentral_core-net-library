@@ -17,6 +17,9 @@
  */
 
 #include <errno.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <netlink/route/neighbour.h>
@@ -592,6 +595,40 @@ int libnet_route_parse_prio(struct rtnl_route *route, char *input_str)
 }
 
 /*
+ * Resolve a route table without concurrently mutating libnl's process-global
+ * name list.
+ */
+/*H004*/
+int libnet_route_table_id(const char *input_str)
+{
+        static pthread_mutex_t table_lock = PTHREAD_MUTEX_INITIALIZER;
+        static int table_names_loaded;
+        char *scan_end;
+        unsigned long numeric;
+        int table_id = -1;
+
+        errno = 0;
+        numeric = strtoul(input_str, &scan_end, 0);
+        if (scan_end != input_str && *scan_end == '\0' &&
+            errno == 0 && numeric <= UINT32_MAX)
+                return (int)numeric;
+
+        if (pthread_mutex_lock(&table_lock) != 0)
+                return -1;
+
+        table_id = rtnl_route_str2table(input_str);
+        if (table_id < 0 && !table_names_loaded) {
+                if (rtnl_route_read_table_names("/etc/iproute2/rt_tables") >= 0) {
+                        table_names_loaded = 1;
+                        table_id = rtnl_route_str2table(input_str);
+                }
+        }
+
+        pthread_mutex_unlock(&table_lock);
+        return table_id;
+}
+
+/*
  * Try to parse input_str first as a decimal/hex integer with strtoul; if that
  * fails, resolve it by name via rtnl_route_str2proto.  Then set the routing
  * protocol on the route via rtnl_route_set_protocol.
@@ -674,8 +711,6 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
         char *str_end;
         int table_id;
         int err = 0;
-        static int rt_tables_loaded = 0;  /* Cache to avoid repeated file reads */
-
         /* Trim leading whitespace (tokens from strtok_r can have leading \t/\n) */
         str_start = input_str;
         while (*str_start == ' ' || *str_start == '\t' ||
@@ -704,27 +739,10 @@ int libnet_route_parse_table(struct rtnl_route *rt_route, char *input_str)
         /* Treat as numeric only if entire string is consumed
          * Now input is already trimmed, so this works correctly */
         if (scan_end == str_start || *scan_end != '\0') {
-                /* Not a pure number, try standard table names first */
-                table_id = rtnl_route_str2table(str_start);
+                table_id = libnet_route_table_id(str_start);
                 if (table_id < 0) {
-                        /* Load custom table names from /etc/iproute2/rt_tables using libnl
-                         * Cache the load attempt to avoid repeated disk I/O
-                         * States: 0 = not attempted, 1 = success, -1 = failed */
-                        if (rt_tables_loaded == 0) {
-                                if (rtnl_route_read_table_names("/etc/iproute2/rt_tables") >= 0) {
-                                        rt_tables_loaded = 1;
-                                } else {
-                                        rt_tables_loaded = -1;
-                                }
-                        }
-                        /* Retry lookup only if file was successfully loaded */
-                        if (rt_tables_loaded == 1) {
-                                table_id = rtnl_route_str2table(str_start);
-                        }
-                        if (table_id < 0) {
-                                CNL_LOG_ERROR("Unknown table name %s\n", str_start);
-                                return EINVAL;
-                        }
+                        CNL_LOG_ERROR("Unknown table name %s\n", str_start);
+                        return EINVAL;
                 }
         }
         else {

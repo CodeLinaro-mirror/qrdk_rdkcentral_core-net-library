@@ -835,6 +835,7 @@ char* interface_get_ip(const char* if_name)
 {
         struct ifreq if_req = {0};
         int sock;
+        static __thread char ip_address[INET_ADDRSTRLEN];
 
         if ((sock = socket(AF_INET, SOCK_DGRAM, 0) ) < 0) {
                 CNL_LOG_ERROR("Socket error: %s\n", strerror(errno));
@@ -849,7 +850,12 @@ char* interface_get_ip(const char* if_name)
                 return NULL;
         }
         close(sock);
-        return (inet_ntoa(((struct sockaddr_in *)&if_req.ifr_addr)->sin_addr));
+        /*H008*/
+        if (inet_ntop(AF_INET,
+                      &((struct sockaddr_in *)&if_req.ifr_addr)->sin_addr,
+                      ip_address, sizeof(ip_address)) == NULL)
+                return NULL;
+        return ip_address;
 }
 
 /**
@@ -1652,13 +1658,7 @@ libnet_status rule_add(char *args)
                           0 == strcmp(token, "table")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                if (rtnl_route_read_table_names(
-                                            "/etc/iproute2/rt_tables") < 0) {
-                                        CNL_LOG_ERROR("Failed to read %s\n",
-                                                      "/etc/iproute2/rt_tables");
-                                        goto FREE_RULE;
-                                }
-                                int tableId = rtnl_route_str2table(token);
+                                int tableId = libnet_route_table_id(token);
                                 if (tableId < 0) {
                                         CNL_LOG_ERROR("No such table %s\n", token);
                                         goto FREE_RULE;
@@ -1817,7 +1817,7 @@ libnet_status rule_delete(char *args)
                           0 == strcmp(token, "table")) {
                         token = strtok_r(NULL, " ", &saveptr);
                         if (token != NULL) {
-                                int tableId = rtnl_route_str2table(token);
+                                int tableId = libnet_route_table_id(token);
                                 if (tableId < 0) {
                                         CNL_LOG_ERROR("No such table %s\n", token);
                                         goto FREE_RULE;
