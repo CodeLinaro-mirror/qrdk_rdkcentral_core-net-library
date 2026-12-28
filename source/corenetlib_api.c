@@ -1,8 +1,11 @@
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <arpa/inet.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <net/if.h>
 #include "libnet.h"
@@ -178,6 +181,22 @@ int validate_ip_address(const char *ip) {
     }
 
     return 0; // Invalid IP address
+}
+
+/*C001*/
+static int cli_arg_is_safe(const char *arg)
+{
+    const unsigned char *p = (const unsigned char *)arg;
+
+    if (p == NULL || *p == '\0')
+        return 0;
+
+    while (*p != '\0') {
+        if (!isalnum(*p) && strchr(" ._:/-", *p) == NULL)
+            return 0;
+        p++;
+    }
+    return 1;
 }
 
 
@@ -1945,7 +1964,23 @@ void parse_testcase(xmlNode *testcase_node, TestCase *test) {
 
 void parse_xml(const char *filename) {
     printf("[DEBUG] Parsing XML file: %s\n", filename);
-    xmlDoc *doc = xmlReadFile(filename, NULL, 0);
+    if (strcmp(filename, "/tmp/corenetlib_tests.xml") != 0)
+        return;
+
+    /*C002*/
+    int fd = open(filename, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) != 0 ||
+        !S_ISREG(st.st_mode) || st.st_uid != 0 ||
+        (st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+        if (fd >= 0)
+            close(fd);
+        fprintf(stderr, "[DEBUG] Refusing untrusted XML file\n");
+        return;
+    }
+
+    xmlDoc *doc = xmlReadFd(fd, NULL, NULL, XML_PARSE_NONET);
+    close(fd);
     if (!doc) {
         fprintf(stderr, "[DEBUG] Failed to parse XML file\n");
         return;
@@ -2017,6 +2052,13 @@ void print_testcases(TestGroup *groups, int num_groups) {
 void run_testcases(TestCase *tests, int num_tests) {
     for (int i = 0; i < num_tests; i++) {
         printf("\nExecuting: %s\n", tests[i].description);
+        /*H002*/
+        /*H005*/
+        if (tests[i].handler == NULL) {
+            printf("Missing or unknown handler.\n");
+            log_result(tests[i].description, -1, tests[i].is_negative);
+            continue;
+        }
         int result = tests[i].handler(tests[i].argc, tests[i].argv);
         log_result(tests[i].description, result, tests[i].is_negative);
     }
@@ -2164,6 +2206,13 @@ int main(int argc, char *argv[]) {
     if ((argc >= 3 && strcmp(argv[2], "help") == 0)){
         printf("Helper : %s\n", api_entry->usage);
         return 0;
+    }
+
+    for (int i = 2; i < argc; i++) {
+        if (!cli_arg_is_safe(argv[i])) {
+            printf("Invalid characters in argument %d.\n", i);
+            return -1;
+        }
     }
 
     // Single execution path
