@@ -1968,7 +1968,7 @@ void parse_xml(const char *filename) {
         return;
 
     /*C002*/
-    int fd = open(filename, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    int fd = open(filename, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     struct stat st;
     if (fd < 0 || fstat(fd, &st) != 0 ||
         !S_ISREG(st.st_mode) || st.st_uid != 0 ||
