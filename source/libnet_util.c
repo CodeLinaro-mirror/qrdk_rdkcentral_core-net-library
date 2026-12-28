@@ -602,7 +602,6 @@ int libnet_route_parse_prio(struct rtnl_route *route, char *input_str)
 int libnet_route_table_id(const char *input_str)
 {
         static pthread_mutex_t table_lock = PTHREAD_MUTEX_INITIALIZER;
-        static int table_names_loaded;
         char *scan_end;
         unsigned long numeric;
         int table_id = -1;
@@ -616,13 +615,8 @@ int libnet_route_table_id(const char *input_str)
         if (pthread_mutex_lock(&table_lock) != 0)
                 return -1;
 
+        (void)rtnl_route_read_table_names("/etc/iproute2/rt_tables");
         table_id = rtnl_route_str2table(input_str);
-        if (table_id < 0 && !table_names_loaded) {
-                if (rtnl_route_read_table_names("/etc/iproute2/rt_tables") >= 0) {
-                        table_names_loaded = 1;
-                        table_id = rtnl_route_str2table(input_str);
-                }
-        }
 
         pthread_mutex_unlock(&table_lock);
         return table_id;
