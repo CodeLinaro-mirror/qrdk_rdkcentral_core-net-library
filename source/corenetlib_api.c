@@ -1878,15 +1878,20 @@ int handle_interface_set_flags(int argc, char *argv[]) {
 }
 
 int handle_neighbour_free_neigh(int argc, char *argv[]) {
-    struct neighbour_info neigh_info = {0};
-    char mac[18] = {0}; // Placeholder for MAC address
-    char if_name[64] = {0}; // Placeholder for interface name
+    /*H002*/
+    struct neighbour_info *neigh_info = init_neighbour_info();
+    if (neigh_info == NULL) {
+        printf("Failed to initialize neighbour information.\n");
+        return -1;
+    }
+
     int af_filter = AF_UNSPEC; // Use AF_UNSPEC to include all address families
-    if (neighbour_get_list(&neigh_info, mac, if_name, af_filter) == CNL_STATUS_SUCCESS) {
-        neighbour_free_neigh(&neigh_info);
+    if (neighbour_get_list(neigh_info, NULL, NULL, af_filter) == CNL_STATUS_SUCCESS) {
+        neighbour_free_neigh(neigh_info);
         printf("Freed neighbour information successfully.\n");
         return 0;
     } else {
+        neighbour_free_neigh(neigh_info);
         printf("Failed to retrieve and free neighbour information.\n");
         return -1;
     }
